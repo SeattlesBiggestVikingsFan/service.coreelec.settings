@@ -3,7 +3,6 @@
 
 import os
 import re
-import glob
 import xbmc
 import xbmcgui
 import oeWindows
@@ -13,6 +12,22 @@ import shutil
 import platform
 import random
 import wifi_profile
+
+
+UAS_POLICY = '/sys/bus/usb/drivers/uas/p3i_policy'
+UAS_BOOT_HELPER = '/usr/lib/libreelec/uas-init'
+UAS_MARKER = '/storage/.config/uas.enabled'
+
+
+def uas_available():
+    if not os.access(UAS_BOOT_HELPER, os.X_OK):
+        return False
+    try:
+        with open(UAS_POLICY, encoding='ascii') as policy:
+            return policy.read().strip() in ('off', 'on')
+    except OSError:
+        return False
+
 
 class hardware:
     ENABLED = False
@@ -706,11 +721,7 @@ class hardware:
 
             self.struct['hdd']['settings']['disk_idle']['values'] = disk_idle_times_names
 
-            # Hide the UAS toggle on builds that don't ship uas.ko.
-            if not glob.glob('/usr/lib/modules/*/uas/uas.ko'):
-                self.struct['hdd']['settings']['uas_enable']['hidden'] = 'true'
-            self.struct['hdd']['settings']['uas_enable']['value'] = \
-                '1' if os.path.exists('/storage/.config/uas.enabled') else '0'
+            self.load_uas_enable()
 
             if hide_power_section:
                 self.struct['power']['hidden'] = 'true'
@@ -991,21 +1002,29 @@ class hardware:
         finally:
             self.oe.set_busy(0)
 
+    def load_uas_enable(self):
+        setting = self.struct['hdd']['settings']['uas_enable']
+        if uas_available():
+            setting.pop('hidden', None)
+            setting['value'] = '1' if os.path.exists(UAS_MARKER) else '0'
+        else:
+            setting['hidden'] = 'true'
+
     def set_uas_enable(self, listItem=None):
         try:
             self.oe.dbg_log('hardware::set_uas_enable', 'enter_function', 0)
             self.oe.set_busy(1)
-            if listItem is None:
+            if listItem is None or not uas_available():
                 return
 
             self.set_value(listItem)
-            marker = '/storage/.config/uas.enabled'
-
             if self.struct['hdd']['settings']['uas_enable']['value'] == '1':
-                open(marker, 'a').close()
+                open(UAS_MARKER, 'a').close()
             else:
-                if os.path.exists(marker):
-                    os.remove(marker)
+                try:
+                    os.remove(UAS_MARKER)
+                except FileNotFoundError:
+                    pass
 
             xbmcgui.Dialog().ok(self.oe._(33512), self.oe._(33531))
             self.oe.dbg_log('hardware::set_uas_enable', 'exit_function', 0)
