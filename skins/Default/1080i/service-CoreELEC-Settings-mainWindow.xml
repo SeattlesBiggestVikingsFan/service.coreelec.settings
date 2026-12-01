@@ -1161,6 +1161,7 @@
                 <font>font10</font>
                 <textcolor>white</textcolor>
                 <shadowcolor>black</shadowcolor>
+                <autoscroll delay="3000" time="2000" repeat="6000">true</autoscroll>
             </control>
             <control type="button" id="1501">
                 <left>1400</left>
