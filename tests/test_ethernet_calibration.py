@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 import ast
+from contextlib import closing
 import importlib.util
 from pathlib import Path
+import re
+import sqlite3
 import sys
+import tempfile
 import threading
 import types
 import unittest
@@ -20,15 +24,17 @@ formats = {**dict.fromkeys((33675, 33677, 33678, 33689, 33692, 33711, 33712, 337
            33726: ' %s %s', 33727: ' %s %s'}
 formats.update(dict.fromkeys((33733, 33734, 33737, 33740, 33741, 33743, 33744,
                              33745, 33746, 33747), ' %s'))
-formats.update({33735: ' %s %s', 33736: ' %s %s', 33755: ' %s %s'})
+formats.update({33735: ' %s %s', 33736: ' %s %s', 33755: ' %s %s', 33767: ' %s %s'})
+formats.update(dict.fromkeys((33770, 33771, 33782), ' %s'))
 oe = types.SimpleNamespace(_=lambda number: str(number) + formats.get(number, ''), __cwd__='addon-path')
-log = types.SimpleNamespace(log=mock.Mock(), ERROR=3,
+log = types.SimpleNamespace(log=mock.Mock(), DEBUG=0, INFO=1, WARNING=2, ERROR=3,
                             log_function=lambda: lambda function: function)
 tools = types.SimpleNamespace(notification=mock.Mock())
 spec = importlib.util.spec_from_file_location('ce_ethernet_client',
     Path(__file__).resolve().parents[1] / 'src/resources/lib/ethernet_calibration.py')
 client = importlib.util.module_from_spec(spec)
-with mock.patch.dict(sys.modules, {'oe': oe, 'log': log, 'ui_tools': tools}):
+vfs = types.ModuleType('xbmcvfs')
+with mock.patch.dict(sys.modules, {'oe': oe, 'log': log, 'ui_tools': tools, 'xbmcvfs': vfs}):
     spec.loader.exec_module(client)
 NumericEntry = client.NumericEntry
 
@@ -52,6 +58,11 @@ class EthernetDialogTests(unittest.TestCase):
                         if isinstance(key, ast.Attribute) and key.attr == 'PATH_TECH_ETHERNET')
         rows = ast.literal_eval(ethernet)['settings']
         self.assertTrue({'CalibrationProfile', 'CalibrationTest', 'CalibrationManual'}.isdisjoint(rows))
+        self.assertEqual((rows['Calibration']['action'], rows['CalibrationAdvanced']['action']),
+                         ('calibrate_ethernet', 'calibrate_ethernet_advanced'))
+        self.assertLess(rows['Calibration']['order'], rows['CalibrationAdvanced']['order'])
+        self.assertTrue({'calibrate_ethernet', 'calibrate_ethernet_advanced'} <=
+                        {node.name for node in module.body if isinstance(node, ast.FunctionDef)})
         self.assertEqual(rows['CalibrationTiming']['name'], 33732)
         for entry in ('CalibrationHealth', 'CalibrationTiming'):
             self.assertEqual(rows[entry]['action'], '')
@@ -110,7 +121,7 @@ class EthernetDialogTests(unittest.TestCase):
     def test_experimental_https_is_explicit_selected_and_needs_consent_without_discovery(self):
         self.dialog.select.side_effect = [0, 2]
         self.dialog.yesno.return_value = True
-        client.open_dialog()
+        client.open_advanced()
         self.request.assert_any_call('start', public=True, consent=True,
                                      backend='cloudflare_https_experimental')
         self.assertFalse(any(call.args[0] == 'catalogue' for call in self.request.call_args_list))
@@ -123,7 +134,7 @@ class EthernetDialogTests(unittest.TestCase):
             self.request.reset_mock()
             self.dialog.select.side_effect = answers
             self.dialog.yesno.return_value = False
-            client.open_dialog()
+            client.open_advanced()
             self.assertFalse(any(call.args[0] == 'start' for call in self.request.call_args_list))
 
     def test_https_profile_label_does_not_certify_health_or_show_lan_speeds(self):
@@ -204,7 +215,7 @@ class EthernetDialogTests(unittest.TestCase):
 
     def test_unsupported_adapter_does_not_offer_a_scan(self):
         self.status['supported'] = False
-        client.open_dialog()
+        client.open_advanced()
         self.dialog.select.assert_not_called()
         self.request.assert_called_once_with('status')
 
@@ -219,19 +230,19 @@ class EthernetDialogTests(unittest.TestCase):
     def test_cancelled_disruption_warning_does_not_start_traffic(self):
         self.dialog.select.return_value = 0
         self.dialog.yesno.return_value = False
-        client.open_dialog()
+        client.open_advanced()
         self.request.assert_called_once_with('status')
         self.dialog.input.assert_not_called()
 
     def test_public_opt_in_is_forwarded_only_after_explicit_confirmation(self):
         self.dialog.select.side_effect = [0, 1, 1]
         self.dialog.yesno.return_value = False
-        client.open_dialog()
+        client.open_advanced()
         self.request.assert_called_once_with('status')
         self.dialog.select.side_effect = [0, 1, 1]
         self.dialog.yesno.return_value = True
         self.answers(['1.1.1.1', '5202'])
-        client.open_dialog()
+        client.open_advanced()
         self.request.assert_called_with('start', address='1.1.1.1', port=5202,
                                         public=True, consent=True)
         self.progress.assert_called_once()
@@ -243,7 +254,7 @@ class EthernetDialogTests(unittest.TestCase):
                 self.dialog.select.side_effect = [0, 0]
                 self.dialog.yesno.return_value = True
                 self.answers(answers)
-                client.open_dialog()
+                client.open_advanced()
                 self.request.assert_called_once_with('status')
         self.progress.assert_not_called()
 
@@ -252,7 +263,7 @@ class EthernetDialogTests(unittest.TestCase):
         self.dialog.yesno.return_value = True
         self.answers(['192.168.2.79', '5201'])
         with mock.patch.object(client.xbmc, 'Keyboard') as keyboard:
-            client.open_dialog()
+            client.open_advanced()
         keyboard.assert_not_called()
         self.assertEqual(self.numeric.call_args_list, [
             mock.call('service-CoreELEC-Ethernet-Numeric.xml', 'addon-path', 'Default',
@@ -265,7 +276,7 @@ class EthernetDialogTests(unittest.TestCase):
     def test_factory_reset_waits_for_async_completion(self):
         self.dialog.select.return_value = 2
         self.dialog.yesno.return_value = True
-        client.open_dialog()
+        client.open_advanced()
         self.request.assert_called_with('clear')
         self.progress.assert_called_once()
         tools.notification.assert_not_called()
@@ -469,7 +480,7 @@ class EthernetDialogTests(unittest.TestCase):
         self.dialog.select.return_value = 3
         self.dialog.yesno.return_value = True
         self.answers(['0'])
-        client.open_dialog()
+        client.open_advanced()
         self.request.assert_called_with('manual', index=0, consent=True)
         self.assertIn('33686', self.dialog.select.call_args.args[1])
         self.assertFalse(any(call.args[0] == 'start' for call in self.request.call_args_list))
@@ -707,7 +718,7 @@ class EthernetDialogTests(unittest.TestCase):
         self.dialog.select.side_effect = [0, 1, 1]
         self.dialog.yesno.return_value = True
         self.numeric.return_value.result = None
-        client.open_dialog()
+        client.open_advanced()
         self.dialog.yesno.assert_called_once_with('33620', '33643')
 
     def entry(self, kind=3, default='0.0.0.0'):
@@ -763,7 +774,7 @@ class EthernetDialogTests(unittest.TestCase):
     def test_public_preset_selection_requires_no_address_or_port_typing(self):
         self.dialog.select.side_effect = [0, 1, 0, 0, 1]
         self.dialog.yesno.return_value = True
-        client.open_dialog()
+        client.open_advanced()
         self.numeric.assert_not_called()
         self.request.assert_called_with('start', preset='scaleway-france',
                                         port=5201, public=True, consent=True)
@@ -775,7 +786,7 @@ class EthernetDialogTests(unittest.TestCase):
 
     def test_public_picker_back_starts_no_job_or_dns(self):
         self.dialog.select.side_effect = [0, 1, -1]
-        client.open_dialog()
+        client.open_advanced()
         self.request.assert_called_once_with('status')
         self.numeric.assert_not_called()
         self.dialog.yesno.assert_not_called()
@@ -784,38 +795,41 @@ class EthernetDialogTests(unittest.TestCase):
         self.dialog.select.side_effect = [0, 1, 1]
         self.dialog.yesno.return_value = True
         self.answers(['1.1.1.1', '5201'])
-        client.open_dialog()
+        client.open_advanced()
         self.request.assert_called_with('start', address='1.1.1.1', port=5201,
                                         public=True, consent=True)
 
     def test_consent_describes_measured_duration_without_changing_restore_warning(self):
         self.dialog.select.side_effect = [0, 0]
         self.dialog.yesno.return_value = False
-        client.open_dialog()
+        client.open_advanced()
         self.dialog.yesno.assert_called_once_with('33620', '33667')
         self.dialog.reset_mock()
         self.dialog.select.side_effect = None
         self.dialog.select.return_value = 1
-        client.open_dialog()
+        client.open_advanced()
         self.dialog.yesno.assert_called_once_with('33620', '33639')
         source = (Path(__file__).resolve().parents[1] /
                   'language/resource.language.en_gb/strings.po').read_text()
-        self.assertIn('20 seconds of traffic plus connection setup', source)
-        self.assertIn('The time budget is 25 minutes', source)
-        self.assertNotIn('usually takes about', source)
+        for number in (33639, 33643, 33667, 33687, 33703, 33761, 33780):
+            text = re.search(r'msgctxt "#%d"\nmsgid "(.*)"' % number, source).group(1)
+            lines = text.split('[CR]')
+            self.assertLessEqual(len(lines), 2, number)
+            self.assertTrue(all(len(line) <= 70 for line in lines), number)
+        self.assertIn('(up to 25 minutes)', source)
 
     def test_directory_host_and_port_back_do_not_start_tests(self):
         for selections in ([0, 1, 0, -1], [0, 1, 0, 0, -1]):
             self.request.reset_mock()
             self.dialog.select.side_effect = selections
-            client.open_dialog()
+            client.open_advanced()
             self.assertFalse(any(call.args[0] == 'start' for call in self.request.call_args_list))
         self.progress.assert_not_called()
 
     def test_unsupported_directory_entry_is_visible_and_explained_without_testing(self):
         self.status['public_servers'][0]['unsupported_reason'] = 'IPv6-only server'
         self.dialog.select.side_effect = [0, 1, 0, 0]
-        client.open_dialog()
+        client.open_advanced()
         self.dialog.ok.assert_called_with('33620', 'IPv6-only server')
         self.assertIn('33679', self.dialog.select.call_args.args[1][0])
         self.progress.assert_not_called()
@@ -825,7 +839,7 @@ class EthernetDialogTests(unittest.TestCase):
         self.status['public_servers'][1]['status'] = 'OOS 10/2026'
         self.dialog.select.side_effect = [0, 1, 0, 1, 40]
         self.dialog.yesno.return_value = True
-        client.open_dialog()
+        client.open_advanced()
         self.request.assert_called_with('start', preset='iperf3.moji.fr', port=5240,
                                         public=True, consent=True)
         self.assertIn('OOS 10/2026', self.dialog.yesno.call_args.args[1])
@@ -839,7 +853,7 @@ class EthernetDialogTests(unittest.TestCase):
             for index in range(10)]
         self.dialog.select.side_effect = [0, 1, 0, 9, 1]
         self.dialog.yesno.return_value = True
-        client.open_dialog()
+        client.open_advanced()
         self.assertEqual(sum(call.args[0] == 'catalogue' for call in self.request.call_args_list), 2)
         self.assertEqual(len(self.dialog.select.call_args_list[3].args[1]), 10)
         self.request.assert_called_with('start', preset='server-9', port=5201, public=True, consent=True)
@@ -902,9 +916,245 @@ class EthernetDialogTests(unittest.TestCase):
 
     def test_service_failure_is_reported_not_treated_as_success(self):
         self.request.side_effect = OSError('socket unavailable')
-        client.open_dialog()
+        client.open_advanced()
         self.dialog.ok.assert_called_once()
         self.progress.assert_not_called()
+
+
+class Stat:
+    sizes = {}
+
+    def __init__(self, path):
+        if path not in Stat.sizes:
+            raise OSError('missing')
+        self.size = Stat.sizes[path]
+
+    def st_size(self):
+        return self.size
+
+
+class FixEthernetTests(unittest.TestCase):
+    GB = 1_000_000_000
+
+    def setUp(self):
+        self.addCleanup(mock.patch.stopall)
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.root = self.folder.name + '/'
+        Stat.sizes = {}
+        self.tree = {}
+        for name, value in {'translatePath': lambda path: self.root + path.split('/', 3)[-1],
+                            'Stat': Stat, 'exists': lambda path: path in Stat.sizes,
+                            'listdir': self.listdir}.items():
+            mock.patch.object(client.xbmcvfs, name, value, create=True).start()
+        self.dialog = mock.Mock()
+        mock.patch.object(client.xbmcgui, 'Dialog', return_value=self.dialog).start()
+        mock.patch.object(client.xbmcgui, 'DialogProgress', create=True).start()
+        client.xbmcgui.DialogProgress.return_value.iscanceled.return_value = False
+        self.status = {'supported': True, 'busy': False}
+        self.request = mock.patch.object(client, 'request', return_value=self.status).start()
+        self.progress_patcher = mock.patch.object(client, 'progress')
+        self.progress = self.progress_patcher.start()
+
+    def listdir(self, folder):
+        if folder not in self.tree:
+            raise OSError('missing')
+        return self.tree[folder]
+
+    def database(self, name, rows):
+        with closing(sqlite3.connect(self.root + name)) as db:
+            db.execute('CREATE TABLE path (idPath INTEGER PRIMARY KEY, strPath TEXT)')
+            db.execute('CREATE TABLE files (idFile INTEGER PRIMARY KEY, idPath INTEGER, '
+                       'strFilename TEXT, lastPlayed TEXT)')
+            for number, (folder, filename, played) in enumerate(rows):
+                db.execute('INSERT INTO path VALUES (?, ?)', (number, folder))
+                db.execute('INSERT INTO files VALUES (?, ?, ?, ?)', (number, number, filename, played))
+            db.commit()
+
+    def test_recent_network_file_of_one_gigabyte_is_chosen_read_only(self):
+        self.database('MyVideos99.db', [('smb://nas/old/', 'stale.mkv', '2026-12-01 10:00:00')])
+        self.database('MyVideos131.db', [
+            ('/storage/videos/', 'local.mkv', '2026-12-02 12:00:00'),
+            ('smb://nas/tv/', 'small.mkv', '2026-12-02 11:00:00'),
+            ('smb://nas/tv/', 'stack://smb://nas/tv/a.mkv , smb://nas/tv/b.mkv', '2026-12-02 10:30:00'),
+            ('nfs://nas/gone/', 'deleted.mkv', '2026-12-02 10:00:00'),
+            ('smb://user:secret@nas/films/', 'big.mkv', '2026-12-01 09:00:00'),
+            ('smb://nas/films/', 'never.mkv', None)])
+        Stat.sizes = {'smb://nas/tv/small.mkv': 300 * 1024 ** 2, 'smb://nas/old/stale.mkv': 9 * self.GB,
+                      'smb://user:secret@nas/films/big.mkv': 2 * self.GB}
+        before = Path(self.root, 'MyVideos131.db').read_bytes()
+        self.assertEqual(client.choose_file(), 'smb://user:secret@nas/films/big.mkv')
+        self.assertEqual(Path(self.root, 'MyVideos131.db').read_bytes(), before)
+        self.assertEqual(client.masked('smb://user:secret@nas/films/big.mkv'), 'smb://***@nas/films/big.mkv')
+
+    def test_largest_video_in_the_played_source_is_the_fallback(self):
+        self.database('MyVideos131.db', [('smb://nas/films/kids/', 'short.mkv', '2026-12-02 12:00:00')])
+        Path(self.root, 'sources.xml').write_text(
+            '<sources><video><source><name>Other</name><path>nfs://other/</path></source>'
+            '<source><name>Films</name><path>smb://nas/films/</path></source></video>'
+            '<music><source><path>smb://nas/music/</path></source></music></sources>')
+        self.tree = {'nfs://other/': ([], ['huge.mkv']),
+                     'smb://nas/films/': (['kids', 'hd'], ['notes.iso.txt']),
+                     'smb://nas/films/kids/': ([], ['short.mkv']),
+                     'smb://nas/films/hd/': (['a'], ['film.m2ts', 'archive.zip']),
+                     'smb://nas/films/hd/a/': (['b'], []), 'smb://nas/films/hd/a/b/': (['c'], []),
+                     'smb://nas/films/hd/a/b/c/': ([], ['deep.mkv'])}
+        Stat.sizes = {'smb://nas/films/kids/short.mkv': 500 * 1024 ** 2,
+                      'smb://nas/films/hd/film.m2ts': 800 * 1024 ** 2,
+                      'smb://nas/films/hd/archive.zip': 5 * self.GB,
+                      'smb://nas/films/hd/a/b/c/deep.mkv': 9 * self.GB,
+                      'nfs://other/huge.mkv': 9 * self.GB}
+        self.assertEqual(client.choose_file(), 'smb://nas/films/hd/film.m2ts')
+        Stat.sizes = {'nfs://other/huge.mkv': 100}
+        self.assertIsNone(client.choose_file())
+
+    def start_calls(self):
+        return [call for call in self.request.call_args_list if call.args[0] == 'start']
+
+    def test_more_info_then_start_reads_share_and_passes_resolved_address(self):
+        self.dialog.yesnocustom.side_effect = [2, 1]
+        reader = mock.Mock()
+        reader.ready.return_value = True
+        mock.patch.object(client, 'choose_file', return_value='smb://u:p@nas/films/big.mkv').start()
+        make_reader = mock.patch.object(client, 'ShareReader', return_value=reader).start()
+        resolve = mock.patch.object(client.socket, 'getaddrinfo',
+                                    return_value=[(2, 1, 6, '', ('192.168.2.212', 0))]).start()
+        mock.patch.object(client, 'pause_playback').start()
+        client.open_dialog()
+        self.dialog.textviewer.assert_called_once_with('33620', '33764')
+        resolve.assert_called_once_with('nas', None, client.socket.AF_INET, client.socket.SOCK_STREAM)
+        make_reader.assert_called_once_with('smb://u:p@nas/films/big.mkv')
+        self.assertEqual(self.start_calls(), [mock.call('start', backend='share', address='192.168.2.212')])
+        self.progress.assert_called_once_with(reader=reader)
+        reader.stop.assert_called_once()
+        self.dialog.select.assert_not_called()
+
+    def test_decline_unreadable_and_local_files_start_nothing(self):
+        reader = mock.Mock()
+        reader.ready.return_value = False
+        mock.patch.object(client, 'ShareReader', return_value=reader).start()
+        mock.patch.object(client, 'pause_playback').start()
+        chooser = mock.patch.object(client, 'choose_file', return_value=None).start()
+        for answer in (0, -1):
+            self.dialog.yesnocustom.side_effect = [answer]
+            client.open_dialog()
+        chooser.assert_not_called()
+        for browsed, message in (('', None), ('/storage/videos/a.mkv', '33784'),
+                                 ('nfs://nas/a.mkv', '33766')):
+            with self.subTest(browsed=browsed):
+                self.dialog.reset_mock()
+                self.dialog.yesnocustom.side_effect = [1]
+                self.dialog.browse.return_value = browsed
+                client.open_dialog()
+                self.dialog.browse.assert_called_once_with(1, '33765', 'video')
+                if message:
+                    self.dialog.ok.assert_called_once_with('33620', message)
+        self.assertEqual(self.start_calls(), [])
+        reader.stop.assert_called_once()
+
+    def test_share_reader_reopens_after_errors_and_only_reads(self):
+        reader = client.ShareReader('smb://nas/a.mkv')
+        handles = []
+
+        class File:
+            def __init__(self, path, *mode):
+                self.mode, self.chunks = mode, ([b'x' * 65536, OSError('link down')] if not handles
+                                                else [b'y' * 10, None])
+                handles.append(self)
+                self.closed = False
+
+            def readBytes(self, size):
+                value = self.chunks.pop(0)
+                if isinstance(value, Exception):
+                    raise value
+                if value is None:
+                    reader.stop()
+                    return b''
+                return value
+
+            def close(self):
+                self.closed = True
+
+        with mock.patch.object(client.xbmcvfs, 'File', File, create=True):
+            reader.run()
+        self.assertEqual(reader.total, 65546)
+        self.assertTrue(reader.ready(0))
+        self.assertEqual([(handle.mode, handle.closed) for handle in handles], [((), True), ((), True)])
+
+    def test_progress_reports_bytes_and_shows_one_line_result(self):
+        self.progress_patcher.stop()
+        reader = types.SimpleNamespace(total=123)
+        busy = {'busy': True, 'phase': 'share_scanning', 'candidate': 6, 'candidate_number': 3,
+                'candidate_total': 12}
+        done = {'busy': False, 'phase': 'complete', 'changed': True, 'receive_bps': 941_200_000}
+        self.request.side_effect = [busy, {'accepted': True}, done]
+        progress = client.xbmcgui.DialogProgress.return_value
+        progress.iscanceled.return_value = False
+        with mock.patch.object(client.xbmc, 'Monitor', create=True) as monitor:
+            monitor.return_value.abortRequested.return_value = False
+            monitor.return_value.waitForAbort.return_value = False
+            client.progress(reader=reader)
+        self.assertEqual(self.request.call_args_list[1], mock.call('traffic', bytes=123))
+        text = progress.update.call_args.args[1]
+        self.assertTrue(text.startswith('33767 3 12\n33770 '))
+        self.dialog.ok.assert_called_once_with('33620', '33771 941')
+
+    def test_share_results_are_short_and_specific(self):
+        expected = {('complete', None, False): '33776', ('cancelled', None, True): '33777',
+                    ('corruption', 'no_timing', True): '33772', ('inconclusive', 'no_traffic', True): '33773',
+                    ('inconclusive', 'too_slow', True): '33774', ('failed', 'not_onboard', True): '33775'}
+        for (phase, reason, changed), text in expected.items():
+            state = {'phase': phase, 'changed': changed, 'error': 'detail'}
+            if reason:
+                state['reason'] = reason
+            self.assertEqual(client.share_result_message(state), text)
+        self.assertEqual(client.share_progress_values({'phase': 'share_verifying'}),
+                         (85, '33769\n33787'))
+        self.assertEqual(client.share_progress_values({'phase': 'share_scanning'}, cancelled=True),
+                         (0, '33728'))
+
+    def test_saved_share_profile_shows_verified_speed(self):
+        status = {'timing': {'factory': False, 'index': 30, 'state': 'applied'},
+                  'profile': {'state': 'applied', 'kind': 'share_receive_checked', 'configured_index': 30},
+                  'last_verification': {'kind': 'share_receive_checked', 'index': 30,
+                                        'receive_bps': 941_200_000}}
+        self.assertIn('33782 941', client.timing_values(status)[1])
+        status['last_verification'] = None
+        self.assertIn('33783', client.timing_values(status)[1])
+
+    def test_error_watch_offers_fix_after_playback_and_respects_dont_ask(self):
+        settings = {}
+        mock.patch.object(client.oe, 'read_setting', create=True,
+                          side_effect=lambda module, name: settings.get(name)).start()
+        mock.patch.object(client.oe, 'write_setting', create=True,
+                          side_effect=lambda module, name, value: settings.__setitem__(name, value)).start()
+        playing = mock.patch.object(client.xbmc.Player, 'isPlaying', create=True).start()
+        fix = mock.patch.object(client, 'open_dialog').start()
+        notify = mock.patch.object(client.ui_tools, 'notification').start()
+        watch = client.CorruptionWatch()
+        health = lambda state: {'supported': True, 'busy': False, 'health': {'state': state}}
+        playing.return_value = True
+        for state in ('healthy', 'corruption', 'corruption'):
+            self.request.return_value = health(state)
+            watch.poll()
+        notify.assert_called_once_with('33779')
+        self.dialog.yesnocustom.assert_not_called()
+        playing.return_value = False
+        self.dialog.yesnocustom.return_value = 1
+        watch.poll()
+        watch.poll()
+        fix.assert_called_once_with()
+        self.dialog.yesnocustom.assert_called_once_with('33620', '33780', '33786', '33785', '33788')
+        self.dialog.yesnocustom.return_value = 2
+        for state in ('healthy', 'corruption'):
+            self.request.return_value = health(state)
+            watch.poll()
+        self.assertEqual(settings, {'calibration_prompt': 'never'})
+        for state in ('healthy', 'corruption'):
+            self.request.return_value = health(state)
+            watch.poll()
+        self.assertEqual(self.dialog.yesnocustom.call_count, 2)
+        self.assertEqual(fix.call_count, 1)
 
 
 if __name__ == '__main__':

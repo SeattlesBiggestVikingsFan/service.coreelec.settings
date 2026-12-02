@@ -489,6 +489,13 @@ class connman(modules.Module):
                 'value': '',
                 'action': 'calibrate_ethernet',
                 'type': 'button',
+                'InfoText': 33791,
+            }, 'CalibrationAdvanced': {
+                'order': 5,
+                'name': 33760,
+                'value': '',
+                'action': 'calibrate_ethernet_advanced',
+                'type': 'button',
             }, 'Powered': {
                 'order': 1,
                 'name': 32105,
@@ -793,6 +800,11 @@ class connman(modules.Module):
     @log.log_function()
     def calibrate_ethernet(self, **kwargs):
         ethernet_calibration.open_dialog()
+        self.menu_loader()
+
+    @log.log_function()
+    def calibrate_ethernet_advanced(self, **kwargs):
+        ethernet_calibration.open_advanced()
         self.menu_loader()
 
     @log.log_function()

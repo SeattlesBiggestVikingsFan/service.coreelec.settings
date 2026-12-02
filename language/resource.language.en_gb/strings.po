@@ -1560,7 +1560,7 @@ msgid "Could not save the Wi-Fi throughput setting."
 msgstr ""
 
 msgctxt "#33620"
-msgid "Calibrate Ethernet"
+msgid "Fix Ethernet"
 msgstr ""
 
 msgctxt "#33621"
@@ -1636,7 +1636,7 @@ msgid "Use factory setting"
 msgstr ""
 
 msgctxt "#33639"
-msgid "Ethernet will briefly disconnect. Pause playback and downloads before continuing."
+msgid "Ethernet will briefly disconnect.[CR]Pause playback and downloads first."
 msgstr ""
 
 msgctxt "#33640"
@@ -1652,7 +1652,7 @@ msgid "Public iPerf3 server (directory or custom IP)"
 msgstr ""
 
 msgctxt "#33643"
-msgid "The first check uses 20 seconds of traffic plus connection setup (about 25 MB at 10 Mbps). A pass keeps your current timing without saving a new calibration. Only CRC packet errors trigger a repair, saved after two further checks. Ethernet may disconnect. The repair budget is 20 minutes and 256 MiB of payload. Gigabit speed is not measured. The server sees your IP; use one you have permission to test."
+msgid "Test with a public iPerf3 server? Ethernet may disconnect.[CR]The server sees your IP address."
 msgstr ""
 
 msgctxt "#33644"
@@ -1748,7 +1748,7 @@ msgid "Test could not complete. No calibration saved; previous timing kept. Chec
 msgstr ""
 
 msgctxt "#33667"
-msgid "This tests timings 0-31 with a wired LAN iPerf3 server and saves a calibration only after upload and download verification. The time budget is 25 minutes; reconnect times vary. Ethernet will disconnect during the scan. Pause playback and downloads before continuing."
+msgid "Test timings with your LAN iPerf3 server (up to 25 minutes).[CR]Ethernet disconnects during the scan."
 msgstr ""
 
 msgctxt "#33668"
@@ -1828,7 +1828,7 @@ msgid "Cloudflare HTTPS (experimental)"
 msgstr ""
 
 msgctxt "#33703"
-msgid "Use Cloudflare for an experimental packet check? A pass keeps your current timing; only measured CRC errors trigger repair. Each full check requests 25 MB over 20 seconds, with 3-second candidate screens. Repair reserves at most 256 MiB of payload and 20 minutes; Ethernet may disconnect. Reads are paced near 10 Mbps, not a sender/wire-rate or total wire-byte cap. Cloudflare sees your IP and request metadata. No results or telemetry are uploaded. Availability and permission for repeated fleet use are not guaranteed. Saving requires two full checks with a reconnect; gigabit speed is not measured."
+msgid "Experimental check with Cloudflare, which sees your IP.[CR]Ethernet may disconnect for up to 20 minutes."
 msgstr ""
 
 msgctxt "#33704"
@@ -1844,7 +1844,7 @@ msgid "Set Ethernet timing manually"
 msgstr ""
 
 msgctxt "#33687"
-msgid "Save this timing for every startup? It is manually set, not verified, and may disconnect Ethernet or make it unusable. Different devices can need different indices. No speed or packet test will run. Your previous verified LAN calibration, if present, is retained so you can restore it."
+msgid "Save this timing for every startup?[CR]It isn't tested and may make Ethernet unusable."
 msgstr ""
 
 msgctxt "#33688"
@@ -2057,4 +2057,128 @@ msgstr ""
 
 msgctxt "#33759"
 msgid "Timing details are unavailable during this operation."
+msgstr ""
+
+msgctxt "#33760"
+msgid "Advanced Ethernet options"
+msgstr ""
+
+msgctxt "#33761"
+msgid "Find the best Ethernet timing for this box.[CR]Playback pauses for about 5 minutes."
+msgstr ""
+
+msgctxt "#33762"
+msgid "Start"
+msgstr ""
+
+msgctxt "#33763"
+msgid "More info"
+msgstr ""
+
+msgctxt "#33764"
+msgid "Fix Ethernet tries Ethernet timings while reading a large video from your network share (SMB or NFS). It uses the most recently played network video of 1 GB or more, otherwise the largest video in that source, otherwise it asks you to pick one. The file is only read, never changed.[CR][CR]Each timing is checked for packet (CRC) errors and speed. The best working timing is confirmed for 30 seconds at 200 Mbit/s or faster and saved for every startup. Ethernet reconnects several times during the test, which takes about 3 to 6 minutes. If it is stopped or fails, the previous timing is kept.[CR][CR]The share must be reached through the built-in Ethernet port. LAN iPerf3, public tests, factory and manual settings are under Advanced Ethernet options."
+msgstr ""
+
+msgctxt "#33765"
+msgid "Pick a movie on your network share to test with"
+msgstr ""
+
+msgctxt "#33766"
+msgid "Couldn't read from the share. Nothing changed."
+msgstr ""
+
+msgctxt "#33767"
+msgid "Testing timing %d of %d..."
+msgstr ""
+
+msgctxt "#33768"
+msgid "Checking the network share..."
+msgstr ""
+
+msgctxt "#33769"
+msgid "Confirming the best timing..."
+msgstr ""
+
+msgctxt "#33770"
+msgid "About %d minutes left"
+msgstr ""
+
+msgctxt "#33771"
+msgid "Ethernet fixed. Speed: %d Mbit/s, no errors."
+msgstr ""
+
+msgctxt "#33772"
+msgid "No timing worked. Check the cable or try another switch port. Nothing changed."
+msgstr ""
+
+msgctxt "#33773"
+msgid "The share stopped sending data. Nothing changed."
+msgstr ""
+
+msgctxt "#33774"
+msgid "The share is too slow to test with (needs 200 Mbit/s). Nothing changed."
+msgstr ""
+
+msgctxt "#33775"
+msgid "The share isn't on the built-in Ethernet port. Nothing changed."
+msgstr ""
+
+msgctxt "#33776"
+msgid "Ethernet already works well. Nothing changed."
+msgstr ""
+
+msgctxt "#33777"
+msgid "Stopped. Your previous setting is kept."
+msgstr ""
+
+msgctxt "#33778"
+msgid "Couldn't reach the share. Nothing changed."
+msgstr ""
+
+msgctxt "#33779"
+msgid "Ethernet errors detected. You can fix this in Settings."
+msgstr ""
+
+msgctxt "#33780"
+msgid "Ethernet packet errors were detected.[CR]Fix Ethernet now?"
+msgstr ""
+
+msgctxt "#33781"
+msgid "Cancel"
+msgstr ""
+
+msgctxt "#33782"
+msgid "Verified by reading a network share at %d Mbit/s with no packet errors."
+msgstr ""
+
+msgctxt "#33783"
+msgid "Verified by reading a network share."
+msgstr ""
+
+msgctxt "#33784"
+msgid "Pick a movie on an SMB or NFS network share."
+msgstr ""
+
+msgctxt "#33785"
+msgid "Not now"
+msgstr ""
+
+msgctxt "#33786"
+msgid "Don't ask again"
+msgstr ""
+
+msgctxt "#33787"
+msgid "Less than a minute left"
+msgstr ""
+
+msgctxt "#33788"
+msgid "Fix now"
+msgstr ""
+
+msgctxt "#33790"
+msgid "Checking the server..."
+msgstr ""
+
+msgctxt "#33791"
+msgid "Finds and saves the best Ethernet timing by reading a movie from your network share."
 msgstr ""

@@ -103,6 +103,11 @@ oe.load_modules()
 oe.start_service()
 monitor = service_thread(oe.__oe__)
 monitor.start()
+try:
+    import ethernet_calibration
+    threading.Thread(target=ethernet_calibration.watch, args=(xbmcm,), daemon=True).start()
+except Exception as e:
+    oe.__oe__.dbg_log('service', 'Ethernet error watch unavailable: ' + repr(e))
 
 while not xbmcm.abortRequested():
     if xbmcm.waitForAbort(60):

@@ -3,16 +3,37 @@
 
 import ipaddress
 import json
+import os
+import re
 import socket
+import sqlite3
+import threading
+import time
+import urllib.parse
+import xml.etree.ElementTree as ET
+from contextlib import closing
+from pathlib import Path
 
 import xbmc
 import xbmcgui
+import xbmcvfs
 import log
 import oe
 import ui_tools
 
 SOCKET_PATH = '/run/ethernet-calibration/control'
 TITLE = 33620
+SHARE_KIND = 'share_receive_checked'
+SHARE_PROTOCOLS = ('smb://', 'nfs://')
+VIDEO_EXTENSIONS = ('.mkv', '.mp4', '.m4v', '.m2ts', '.mts', '.ts', '.avi', '.mov', '.wmv',
+                    '.mpg', '.mpeg', '.vob', '.iso', '.webm')
+MIN_AUTO_BYTES = 1_000_000_000
+MIN_FOUND_BYTES = 256 * 1024 ** 2
+READ_CHUNK = 1024 ** 2
+READ_LIMIT_BYTES = 64 * 1024 ** 3
+READ_LIMIT_SECONDS = 20 * 60
+SEARCH_LIMITS = {'depth': 3, 'folders': 200, 'files': 2000, 'seconds': 15}
+SHARE_RESULT = {'no_timing': 33772, 'no_traffic': 33773, 'too_slow': 33774, 'not_onboard': 33775}
 HEALTH = {'healthy': 33621, 'corruption': 33622, 'unknown': 33623,
           'insufficient_traffic': 33624, 'link_down': 33625,
           'unsupported': 33626, 'calibrating': 33627, 'reconnecting': 33662}
@@ -21,7 +42,9 @@ PHASE = {'starting': 33627, 'scanning': 33632, 'verifying_send': 33633,
          'clearing': 33656, 'restoring': 33658, 'verification_failed': 33660,
          'diagnosing': 33663, 'resolving': 33674,
          'public_scanning': 33683, 'public_verifying': 33684,
-         'public_recovering': 33685, 'manual_saving': 33691}
+         'public_recovering': 33685, 'manual_saving': 33691,
+         'checking_server': 33790, 'share_checking': 33768, 'share_scanning': 33632,
+         'share_verifying': 33769}
 
 
 def request(action, **kwargs):
@@ -85,6 +108,12 @@ def timing_values(status):
         verified = status.get('last_verification')
         if kind == 'manual_unverified':
             info += '\n' + oe._(33753)
+        elif kind == SHARE_KIND:
+            if verified and verified.get('kind') == kind and verified.get('index') == saved and (
+                    'receive_bps' in verified):
+                info += '\n' + oe._(33782) % int(verified['receive_bps'] / 1_000_000)
+            else:
+                info += '\n' + oe._(33783)
         elif kind == 'public_error_checked':
             info += '\n' + oe._(33757 if profile.get('traffic_backend') ==
                                       'cloudflare_https_experimental' else 33756)
@@ -263,6 +292,22 @@ def prompt(heading, input_type, default, minimum=1, maximum=65535):
     return dialog.result
 
 
+def share_result_message(state):
+    phase = state['phase']
+    if phase == 'complete':
+        if not state.get('changed', True):
+            return oe._(33776)
+        return oe._(33771) % int(state.get('receive_bps', 0) / 1_000_000)
+    if phase == 'cancelled':
+        return oe._(33777)
+    reason = state.get('reason')
+    if reason in SHARE_RESULT:
+        return oe._(SHARE_RESULT[reason])
+    if reason == 'unreachable':
+        return oe._(33778)
+    return result_message(state)
+
+
 def result_message(state):
     phase = state['phase']
     if phase == 'complete':
@@ -327,9 +372,31 @@ def progress_values(state, cancelled=False):
     return percent, '\n'.join(lines)
 
 
-def progress():
+def share_progress_values(state, cancelled=False):
+    """Short progress text for Fix Ethernet: one status line and a rough time left."""
+    if cancelled:
+        return 0, oe._(33728)
+    phase = state['phase']
+    number, total = state.get('candidate_number'), state.get('candidate_total')
+    if phase == 'share_scanning' and type(number) is int and type(total) is int and total > 0:
+        line = oe._(33767) % (number, total)
+        percent = min(80, int(80 * (number - 1) / total))
+        remaining = (total - number + 1) * 10 + 60
+    elif phase in ('share_verifying', 'verification_failed', 'saving'):
+        line = oe._(33769)
+        percent, remaining = 85, 40
+    else:
+        line = oe._(33768)
+        percent, remaining = 0, None
+    if remaining is None:
+        return percent, line
+    minutes = (remaining + 59) // 60
+    return percent, line + '\n' + (oe._(33770) % minutes if minutes > 1 else oe._(33787))
+
+
+def progress(reader=None):
     dialog = xbmcgui.DialogProgress()
-    dialog.create(oe._(TITLE), oe._(33627))
+    dialog.create(oe._(TITLE), oe._(33768 if reader else 33627))
     monitor = xbmc.Monitor()
     cancelled = False
     closed = False
@@ -339,13 +406,22 @@ def progress():
             if not state['busy']:
                 dialog.close()
                 closed = True
-                xbmcgui.Dialog().ok(oe._(TITLE), result_message(state))
+                message = share_result_message(state) if reader else result_message(state)
+                xbmcgui.Dialog().ok(oe._(TITLE), message)
                 return
+            if reader is not None:
+                try:
+                    request('traffic', bytes=reader.total)
+                except ValueError as error:
+                    log.log('Share traffic report skipped: %s' % error, log.DEBUG)
             can_cancel = state['phase'] not in ('clearing', 'restoring', 'manual_saving')
             if dialog.iscanceled() and not cancelled and can_cancel:
                 request('cancel')
                 cancelled = True
-            percent, message = progress_values(state, cancelled)
+            if reader is not None:
+                percent, message = share_progress_values(state, cancelled)
+            else:
+                percent, message = progress_values(state, cancelled)
             dialog.update(percent, message)
             if monitor.waitForAbort(0.25):
                 if can_cancel:
@@ -355,6 +431,262 @@ def progress():
     finally:
         if not closed:
             dialog.close()
+
+
+def masked(path):
+    return re.sub(r'(?<=://)[^/@]*@', '***@', path)
+
+
+def is_share(path):
+    return isinstance(path, str) and path.lower().startswith(SHARE_PROTOCOLS)
+
+
+def file_size(path):
+    try:
+        return int(xbmcvfs.Stat(path).st_size())
+    except Exception as error:
+        log.log('Cannot stat %s: %s' % (masked(path), error), log.DEBUG)
+        return 0
+
+
+def recent_share_files(limit=20):
+    """Most recently played SMB/NFS files from Kodi's newest video database, read-only."""
+    folder = xbmcvfs.translatePath('special://database/')
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return []
+    found = [(int(match.group(1)), name) for name in names
+             for match in [re.fullmatch(r'MyVideos(\d+)\.db', name)] if match]
+    if not found:
+        return []
+    database = Path(folder, max(found)[1])
+    query = ("SELECT path.strPath, files.strFilename FROM files JOIN path ON files.idPath = path.idPath "
+             "WHERE files.lastPlayed IS NOT NULL AND files.lastPlayed != '' AND "
+             "(path.strPath LIKE 'smb://%' OR path.strPath LIKE 'nfs://%') "
+             "ORDER BY files.lastPlayed DESC LIMIT ?")
+    try:
+        with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True, timeout=2)) as db:
+            rows = db.execute(query, (limit,)).fetchall()
+    except sqlite3.Error as error:
+        log.log('Video database unavailable: %s' % error, log.WARNING)
+        return []
+    return [parent + name for parent, name in rows
+            if isinstance(parent, str) and isinstance(name, str) and name and
+            not name.startswith('stack://') and is_share(parent)]
+
+
+def network_sources():
+    """SMB/NFS video source roots from Kodi's sources.xml."""
+    try:
+        tree = ET.parse(xbmcvfs.translatePath('special://profile/sources.xml'))
+    except (OSError, ET.ParseError):
+        return []
+    return [node.text for node in tree.findall('./video/source/path') if is_share(node.text)]
+
+
+def largest_video(root, deadline, stop=None):
+    """Bounded breadth-first walk of one source; returns the largest video file or None."""
+    best, best_size = None, MIN_FOUND_BYTES - 1
+    queue, folders, files = [(root, 0)], 0, 0
+    while queue and folders < SEARCH_LIMITS['folders'] and files < SEARCH_LIMITS['files']:
+        if time.monotonic() > deadline or stop is not None and stop():
+            break
+        folder, depth = queue.pop(0)
+        folders += 1
+        try:
+            subfolders, names = xbmcvfs.listdir(folder)
+        except Exception as error:
+            log.log('Cannot list %s: %s' % (masked(folder), error), log.DEBUG)
+            continue
+        base = folder if folder.endswith('/') else folder + '/'
+        for name in names:
+            if files >= SEARCH_LIMITS['files'] or time.monotonic() > deadline:
+                break
+            if not name.lower().endswith(VIDEO_EXTENSIONS):
+                continue
+            files += 1
+            size = file_size(base + name)
+            if size > best_size:
+                best, best_size = base + name, size
+        if depth < SEARCH_LIMITS['depth']:
+            queue.extend((base + name + '/', depth + 1) for name in subfolders)
+    return best
+
+
+def choose_file(stop=None):
+    """Pick a test file: recent network file of 1 GB or more, else the largest video in its source."""
+    recent = recent_share_files()
+    for path in recent:
+        if stop is not None and stop():
+            return None
+        if xbmcvfs.exists(path) and file_size(path) >= MIN_AUTO_BYTES:
+            return path
+    sources = network_sources()
+    owners = [root for path in recent for root in sources if path.startswith(root)]
+    deadline = time.monotonic() + SEARCH_LIMITS['seconds']
+    for root in dict.fromkeys(owners + sources):
+        found = largest_video(root, deadline, stop)
+        if found is not None:
+            return found
+        if time.monotonic() > deadline:
+            break
+    return None
+
+
+def share_address(path):
+    """IPv4 address of the share host, so the service can check it uses onboard Ethernet."""
+    host = urllib.parse.urlsplit(path).hostname
+    if not host:
+        return None
+    try:
+        return socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
+    except (OSError, IndexError):
+        return None
+
+
+class ShareReader(threading.Thread):
+    """Reads the chosen file through Kodi's VFS and counts bytes; never writes."""
+
+    def __init__(self, path):
+        super().__init__(daemon=True)
+        self.path = path
+        self.total = 0
+        self.stopping = threading.Event()
+        self.started_reading = threading.Event()
+
+    def run(self):
+        started = time.monotonic()
+        while (not self.stopping.is_set() and self.total < READ_LIMIT_BYTES and
+               time.monotonic() - started < READ_LIMIT_SECONDS):
+            before = self.total
+            handle = None
+            try:
+                handle = xbmcvfs.File(self.path)
+                while not self.stopping.is_set() and self.total < READ_LIMIT_BYTES:
+                    data = handle.readBytes(READ_CHUNK)
+                    if not data:
+                        break
+                    self.total += len(data)
+                    if self.total >= 65536:
+                        self.started_reading.set()
+            except Exception as error:
+                log.log('Share read interrupted for %s: %s' % (masked(self.path), error), log.DEBUG)
+            finally:
+                if handle is not None:
+                    handle.close()
+            if self.total == before:
+                self.stopping.wait(0.5)
+
+    def ready(self, seconds=20):
+        return self.started_reading.wait(seconds)
+
+    def stop(self):
+        self.stopping.set()
+
+
+def pause_playback():
+    player = xbmc.Player()
+    if player.isPlaying() and not xbmc.getCondVisibility('Player.Paused'):
+        player.pause()
+
+
+@log.log_function()
+def open_dialog():
+    """One-tap Fix Ethernet: read a movie from the user's share while timings are tried."""
+    reader = None
+    try:
+        status = request('status')
+        if status['busy']:
+            progress()
+            return
+        if not status['supported']:
+            xbmcgui.Dialog().ok(oe._(TITLE), oe._(33626))
+            return
+        dialog = xbmcgui.Dialog()
+        while True:
+            choice = dialog.yesnocustom(oe._(TITLE), oe._(33761), oe._(33763), oe._(33781), oe._(33762))
+            if choice == 2:
+                dialog.textviewer(oe._(TITLE), oe._(33764))
+                continue
+            if choice != 1:
+                return
+            break
+        searching = xbmcgui.DialogProgress()
+        searching.create(oe._(TITLE), oe._(33768))
+        try:
+            path = choose_file(searching.iscanceled)
+            if searching.iscanceled():
+                return
+        finally:
+            searching.close()
+        if path is None:
+            path = dialog.browse(1, oe._(33765), 'video')
+            if not path:
+                return
+            if not is_share(path):
+                dialog.ok(oe._(TITLE), oe._(33784))
+                return
+        log.log('Fix Ethernet test file: %s' % masked(path), log.INFO)
+        pause_playback()
+        reader = ShareReader(path)
+        reader.start()
+        if not reader.ready():
+            dialog.ok(oe._(TITLE), oe._(33766))
+            return
+        address = share_address(path)
+        options = {'address': address} if address else {}
+        request('start', backend='share', **options)
+        progress(reader=reader)
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        log.log('Fix Ethernet failed: %s' % error, log.ERROR)
+        xbmcgui.Dialog().ok(oe._(TITLE), str(error))
+    finally:
+        if reader is not None:
+            reader.stop()
+
+
+class CorruptionWatch:
+    """Offers Fix Ethernet once when packet errors appear; never starts a test by itself."""
+
+    def __init__(self):
+        self.last = None
+        self.pending = False
+
+    def enabled(self):
+        return oe.read_setting('ethernet', 'calibration_prompt') != 'never'
+
+    def poll(self):
+        try:
+            status = request('status')
+        except (OSError, ValueError) as error:
+            log.log('Ethernet health unavailable: %s' % error, log.DEBUG)
+            return
+        if not status.get('supported') or status.get('busy'):
+            self.last = None
+            return
+        state = status.get('health', {}).get('state')
+        if state == 'corruption' and self.last != 'corruption' and self.enabled():
+            self.pending = True
+            if xbmc.Player().isPlaying():
+                ui_tools.notification(oe._(33779))
+        self.last = state
+        if self.pending and not xbmc.Player().isPlaying():
+            self.pending = False
+            if not self.enabled():
+                return
+            choice = xbmcgui.Dialog().yesnocustom(oe._(TITLE), oe._(33780), oe._(33786),
+                                                  oe._(33785), oe._(33788))
+            if choice == 2:
+                oe.write_setting('ethernet', 'calibration_prompt', 'never')
+            elif choice == 1:
+                open_dialog()
+
+
+def watch(monitor, interval=30):
+    watcher = CorruptionWatch()
+    while not monitor.waitForAbort(interval):
+        watcher.poll()
 
 
 @log.log_function()
@@ -385,7 +717,7 @@ def open_manual_dialog():
 
 
 @log.log_function()
-def open_dialog():
+def open_advanced():
     try:
         status = request('status')
         if status['busy']:
