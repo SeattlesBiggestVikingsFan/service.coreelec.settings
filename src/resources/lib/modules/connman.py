@@ -496,6 +496,7 @@ class connman(modules.Module):
                 'value': '',
                 'action': 'calibrate_ethernet_advanced',
                 'type': 'button',
+                'InfoText': 33792,
             }, 'Powered': {
                 'order': 1,
                 'name': 32105,

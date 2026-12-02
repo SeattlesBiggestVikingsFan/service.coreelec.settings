@@ -553,7 +553,7 @@ class ShareReader(threading.Thread):
         self.path = path
         self.total = 0
         self.stopping = threading.Event()
-        self.started_reading = threading.Event()
+        self.accessible = threading.Event()
 
     def run(self):
         started = time.monotonic()
@@ -563,13 +563,16 @@ class ShareReader(threading.Thread):
             handle = None
             try:
                 handle = xbmcvfs.File(self.path)
+                # A badly timed link can stall bulk reads for tens of seconds, so an opened
+                # file is enough to start; trying timings is what makes the reads flow.
+                if handle.size() > 0:
+                    self.accessible.set()
                 while not self.stopping.is_set() and self.total < READ_LIMIT_BYTES:
                     data = handle.readBytes(READ_CHUNK)
                     if not data:
                         break
                     self.total += len(data)
-                    if self.total >= 65536:
-                        self.started_reading.set()
+                    self.accessible.set()
             except Exception as error:
                 log.log('Share read interrupted for %s: %s' % (masked(self.path), error), log.DEBUG)
             finally:
@@ -578,8 +581,8 @@ class ShareReader(threading.Thread):
             if self.total == before:
                 self.stopping.wait(0.5)
 
-    def ready(self, seconds=20):
-        return self.started_reading.wait(seconds)
+    def ready(self, seconds=45):
+        return self.accessible.wait(seconds)
 
     def stop(self):
         self.stopping.set()

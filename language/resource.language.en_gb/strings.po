@@ -2182,3 +2182,7 @@ msgstr ""
 msgctxt "#33791"
 msgid "Finds and saves the best Ethernet timing by reading a movie from your network share."
 msgstr ""
+
+msgctxt "#33792"
+msgid "Manual timing, LAN and internet tests, and saved profiles."
+msgstr ""

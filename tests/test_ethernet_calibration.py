@@ -1075,11 +1075,40 @@ class FixEthernetTests(unittest.TestCase):
             def close(self):
                 self.closed = True
 
+            @staticmethod
+            def size():
+                return 0
+
         with mock.patch.object(client.xbmcvfs, 'File', File, create=True):
             reader.run()
         self.assertEqual(reader.total, 65546)
         self.assertTrue(reader.ready(0))
         self.assertEqual([(handle.mode, handle.closed) for handle in handles], [((), True), ((), True)])
+
+    def test_share_reader_is_ready_when_file_opens_but_reads_stall(self):
+        reader = client.ShareReader('smb://nas/a.mkv')
+        self.assertFalse(reader.ready(0))
+
+        class File:
+            def __init__(self, path, *mode):
+                pass
+
+            @staticmethod
+            def size():
+                return 4 * 1024 ** 3
+
+            @staticmethod
+            def readBytes(size):
+                reader.stop()
+                return b''
+
+            def close(self):
+                pass
+
+        with mock.patch.object(client.xbmcvfs, 'File', File, create=True):
+            reader.run()
+        self.assertEqual(reader.total, 0)
+        self.assertTrue(reader.ready(0))
 
     def test_progress_reports_bytes_and_shows_one_line_result(self):
         self.progress_patcher.stop()
