@@ -405,6 +405,8 @@ def try_cancel():
 def progress(reader=None):
     dialog = xbmcgui.DialogProgress()
     dialog.create(oe._(TITLE), oe._(33768 if reader else 33627))
+    # Kodi's screensaver swallows the first Back/Stop press, so keep it off while a test runs.
+    xbmc.executebuiltin('InhibitScreensaver(true)')
     monitor = xbmc.Monitor()
     cancelled = False
     closed = False
@@ -437,7 +439,7 @@ def progress(reader=None):
             if reader is not None:
                 try:
                     request('traffic', bytes=reader.total)
-                except ValueError as error:
+                except (OSError, ValueError) as error:
                     log.log('Share traffic report skipped: %s' % error, log.DEBUG)
             can_cancel = state['phase'] not in ('clearing', 'restoring', 'manual_saving')
             if dialog.iscanceled() and not cancelled and can_cancel:
@@ -453,6 +455,7 @@ def progress(reader=None):
                 return
         try_cancel()
     finally:
+        xbmc.executebuiltin('InhibitScreensaver(false)')
         if not closed:
             dialog.close()
 

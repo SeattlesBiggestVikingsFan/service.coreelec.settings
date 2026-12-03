@@ -84,6 +84,7 @@ class EthernetDialogTests(unittest.TestCase):
         mock.patch.object(client.xbmcgui, 'Dialog', return_value=self.dialog).start()
         mock.patch.object(client.xbmcgui, 'INPUT_IPADDRESS', 1, create=True).start()
         mock.patch.object(client.xbmcgui, 'INPUT_NUMERIC', 2, create=True).start()
+        mock.patch.object(client.xbmc, 'executebuiltin', create=True).start()
         self.request = mock.patch.object(client, 'request', return_value=self.status).start()
         self.settings = {}
         mock.patch.object(client.oe, 'read_setting', create=True,
@@ -904,6 +905,7 @@ class FixEthernetTests(unittest.TestCase):
         mock.patch.object(client.xbmcgui, 'Dialog', return_value=self.dialog).start()
         mock.patch.object(client.xbmcgui, 'DialogProgress', create=True).start()
         client.xbmcgui.DialogProgress.return_value.iscanceled.return_value = False
+        self.builtin = mock.patch.object(client.xbmc, 'executebuiltin', create=True).start()
         self.status = {'supported': True, 'busy': False}
         self.request = mock.patch.object(client, 'request', return_value=self.status).start()
         self.progress_patcher = mock.patch.object(client, 'progress')
@@ -1109,6 +1111,31 @@ class FixEthernetTests(unittest.TestCase):
         self.assertEqual(actions.count('status'), client.STATUS_RETRIES + 1)
         self.assertEqual(actions[-1], 'cancel')
         client.xbmcgui.DialogProgress.return_value.close.assert_called()
+
+    def test_progress_keeps_the_screensaver_off_so_back_reaches_stop(self):
+        busy = {'busy': True, 'phase': 'verifying_receive'}
+        done = {'busy': False, 'phase': 'cancelled', 'changed': False}
+        self.request.side_effect = [busy, {'accepted': True}, done]
+        self.run_progress(cancel_after=0)
+        self.assertEqual([call.args[0] for call in self.request.call_args_list],
+                         ['status', 'cancel', 'status'])
+        self.assertEqual(self.builtin.call_args_list, [mock.call('InhibitScreensaver(true)'),
+                                                       mock.call('InhibitScreensaver(false)')])
+
+    def test_progress_keeps_going_when_a_share_traffic_report_is_missed(self):
+        self.progress_patcher.stop()
+        reader = types.SimpleNamespace(total=5)
+        busy = {'busy': True, 'phase': 'share_scanning'}
+        done = {'busy': False, 'phase': 'cancelled', 'changed': False}
+        self.request.side_effect = [busy, OSError('timeout'), {'accepted': True}, done]
+        client.xbmcgui.DialogProgress.return_value.iscanceled.return_value = True
+        with mock.patch.object(client.xbmc, 'Monitor', create=True) as monitor:
+            monitor.return_value.abortRequested.return_value = False
+            monitor.return_value.waitForAbort.return_value = False
+            client.progress(reader=reader)
+        self.assertEqual([call.args[0] for call in self.request.call_args_list],
+                         ['status', 'traffic', 'cancel', 'status'])
+        self.dialog.ok.assert_called_once()
 
     def test_share_open_wait_can_be_cancelled_without_starting(self):
         reader = client.ShareReader('smb://nas/a.mkv')
