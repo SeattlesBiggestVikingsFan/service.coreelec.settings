@@ -1623,10 +1623,6 @@ msgctxt "#33635"
 msgid "Saving calibration"
 msgstr ""
 
-msgctxt "#33636"
-msgid "Run Ethernet test"
-msgstr ""
-
 msgctxt "#33637"
 msgid "Use previous calibration"
 msgstr ""
@@ -1639,20 +1635,8 @@ msgctxt "#33639"
 msgid "Ethernet will briefly disconnect.[CR]Pause playback and downloads first."
 msgstr ""
 
-msgctxt "#33640"
-msgid "Choose a test"
-msgstr ""
-
-msgctxt "#33641"
-msgid "Full calibration (wired LAN)"
-msgstr ""
-
-msgctxt "#33642"
-msgid "Public iPerf3 server (directory or custom IP)"
-msgstr ""
-
 msgctxt "#33643"
-msgid "Test with a public iPerf3 server? Ethernet may disconnect.[CR]The server sees your IP address."
+msgid "This server is on the internet and will see your IP address.[CR]Test timings with it? Ethernet disconnects during the test."
 msgstr ""
 
 msgctxt "#33644"
@@ -1748,15 +1732,7 @@ msgid "Test could not complete. No calibration saved; previous timing kept. Chec
 msgstr ""
 
 msgctxt "#33667"
-msgid "Test timings with your LAN iPerf3 server (up to 25 minutes).[CR]Ethernet disconnects during the scan."
-msgstr ""
-
-msgctxt "#33668"
-msgid "Choose a public iPerf3 server"
-msgstr ""
-
-msgctxt "#33669"
-msgid "Custom IPv4 address"
+msgid "Test timings with this iPerf3 server (up to 25 minutes).[CR]Ethernet disconnects during the test."
 msgstr ""
 
 msgctxt "#33670"
@@ -1777,26 +1753,6 @@ msgstr ""
 
 msgctxt "#33674"
 msgid "Resolving public server"
-msgstr ""
-
-msgctxt "#33675"
-msgid "Public servers by region - iPerf.fr snapshot %s"
-msgstr ""
-
-msgctxt "#33676"
-msgid "Choose a listed server port"
-msgstr ""
-
-msgctxt "#33677"
-msgid "The directory reported %s. Availability may have changed."
-msgstr ""
-
-msgctxt "#33678"
-msgid "iPerf.fr snapshot %s. Availability and reverse-mode support are not guaranteed."
-msgstr ""
-
-msgctxt "#33679"
-msgid "Unsupported for this check"
 msgstr ""
 
 msgctxt "#33680"
@@ -1821,22 +1777,6 @@ msgstr ""
 
 msgctxt "#33685"
 msgid "Reconnecting before trying another setting"
-msgstr ""
-
-msgctxt "#33700"
-msgid "Cloudflare HTTPS (experimental)"
-msgstr ""
-
-msgctxt "#33703"
-msgid "Experimental check with Cloudflare, which sees your IP.[CR]Ethernet may disconnect for up to 20 minutes."
-msgstr ""
-
-msgctxt "#33704"
-msgid "HTTPS packet checks passed (experimental)"
-msgstr ""
-
-msgctxt "#33705"
-msgid "Calibration saved. The timing passed two experimental HTTPS packet checks and will be used at startup.[CR]Gigabit speed not measured. Application reads were paced, not sender/wire rate or total wire bytes."
 msgstr ""
 
 msgctxt "#33686"
@@ -2059,12 +1999,8 @@ msgctxt "#33759"
 msgid "Timing details are unavailable during this operation."
 msgstr ""
 
-msgctxt "#33760"
-msgid "Advanced Ethernet options"
-msgstr ""
-
 msgctxt "#33761"
-msgid "Find the best Ethernet timing for this box.[CR]Playback pauses for about 5 minutes."
+msgid "Find the best Ethernet timing for this box.[CR]Playback pauses for about 10 to 15 minutes."
 msgstr ""
 
 msgctxt "#33762"
@@ -2076,7 +2012,7 @@ msgid "More info"
 msgstr ""
 
 msgctxt "#33764"
-msgid "Fix Ethernet tries Ethernet timings while reading a large video from your network share (SMB or NFS). It uses the most recently played network video of 1 GB or more, otherwise the largest video in that source, otherwise it asks you to pick one. The file is only read, never changed.[CR][CR]Each timing is checked for packet (CRC) errors and speed. The best working timing is confirmed for 30 seconds at 200 Mbit/s or faster and saved for every startup. Ethernet reconnects several times during the test, which takes about 3 to 6 minutes. If it is stopped or fails, the previous timing is kept.[CR][CR]The share must be reached through the built-in Ethernet port. LAN iPerf3, public tests, factory and manual settings are under Advanced Ethernet options."
+msgid "Fix Ethernet reads a large video from your network share (SMB or NFS) while it tries all 32 Ethernet timings, starting at 31. It uses the most recently played network video of 1 GB or more, otherwise the largest video in that source, otherwise it asks you to pick one. The file is only read, never changed.[CR][CR]Each timing is checked for packet (CRC) errors and speed. The best working timing is confirmed and saved for every startup. Ethernet reconnects many times during the test, which takes about 10 to 15 minutes. If it is stopped or fails, the previous timing is kept.[CR][CR]The share must be reached through the built-in Ethernet port."
 msgstr ""
 
 msgctxt "#33765"
@@ -2180,9 +2116,13 @@ msgid "Checking the server..."
 msgstr ""
 
 msgctxt "#33791"
-msgid "Finds and saves the best Ethernet timing by reading a movie from your network share."
+msgid "Fixes slow or unreliable built-in Ethernet by finding the best timing for this box."
 msgstr ""
 
-msgctxt "#33792"
-msgid "Manual timing, LAN and internet tests, and saved profiles."
+msgctxt "#33793"
+msgid "Test with a movie on your network (recommended)"
+msgstr ""
+
+msgctxt "#33794"
+msgid "Test with an iPerf3 server"
 msgstr ""

@@ -19,7 +19,7 @@ import kodi_stubs
 kodi_stubs.install()
 sys.modules['xbmcgui'].WindowXMLDialog = object
 
-formats = {**dict.fromkeys((33675, 33677, 33678, 33689, 33692, 33711, 33712, 33724), ' %s'),
+formats = {**dict.fromkeys((33689, 33692, 33711, 33712, 33724), ' %s'),
            33651: ' %s %s', 33721: ' %s %s %s', 33722: ' %s %s',
            33726: ' %s %s', 33727: ' %s %s'}
 formats.update(dict.fromkeys((33733, 33734, 33737, 33740, 33741, 33743, 33744,
@@ -58,11 +58,11 @@ class EthernetDialogTests(unittest.TestCase):
                         if isinstance(key, ast.Attribute) and key.attr == 'PATH_TECH_ETHERNET')
         rows = ast.literal_eval(ethernet)['settings']
         self.assertTrue({'CalibrationProfile', 'CalibrationTest', 'CalibrationManual'}.isdisjoint(rows))
-        self.assertEqual((rows['Calibration']['action'], rows['CalibrationAdvanced']['action']),
-                         ('calibrate_ethernet', 'calibrate_ethernet_advanced'))
-        self.assertLess(rows['Calibration']['order'], rows['CalibrationAdvanced']['order'])
-        self.assertTrue({'calibrate_ethernet', 'calibrate_ethernet_advanced'} <=
-                        {node.name for node in module.body if isinstance(node, ast.FunctionDef)})
+        self.assertEqual(rows['Calibration']['action'], 'calibrate_ethernet')
+        self.assertNotIn('CalibrationAdvanced', rows)
+        methods = {node.name for node in module.body if isinstance(node, ast.FunctionDef)}
+        self.assertIn('calibrate_ethernet', methods)
+        self.assertNotIn('calibrate_ethernet_advanced', methods)
         self.assertEqual(rows['CalibrationTiming']['name'], 33732)
         for entry in ('CalibrationHealth', 'CalibrationTiming'):
             self.assertEqual(rows[entry]['action'], '')
@@ -79,30 +79,18 @@ class EthernetDialogTests(unittest.TestCase):
         self.status = {'supported': True, 'busy': False,
                        'health': {'state': 'unknown'},
                        'profile': {'state': 'applied', 'kind': 'lan_gigabit', 'configured_index': 30},
-                       'timing': {'factory': False, 'index': 30, 'state': 'applied'},
-                       'public_catalogue': {'regions': ['Europe'], 'source_date': '2026-11-22'},
-                       'public_servers': [
-                           {'id': 'scaleway-france', 'label': 'Scaleway - France',
-                            'hostname': 'ping.online.net', 'port': 5201,
-                            'port_first': 5200, 'port_last': 5209,
-                            'unsupported_reason': '', 'status': 'OK 10/2026'},
-                           {'id': 'iperf3.moji.fr', 'label': 'Moji - France',
-                            'hostname': 'iperf3.moji.fr', 'port': 5201,
-                            'port_first': 5200, 'port_last': 5240,
-                            'unsupported_reason': '', 'status': 'OK 10/2026'}]}
+                       'timing': {'factory': False, 'index': 30, 'state': 'applied'}}
         self.addCleanup(mock.patch.stopall)
         mock.patch.object(client.xbmcgui, 'Dialog', return_value=self.dialog).start()
         mock.patch.object(client.xbmcgui, 'INPUT_IPADDRESS', 1, create=True).start()
         mock.patch.object(client.xbmcgui, 'INPUT_NUMERIC', 2, create=True).start()
         self.request = mock.patch.object(client, 'request', return_value=self.status).start()
-        def answer(action, **kwargs):
-            if action == 'catalogue':
-                offset = kwargs['offset']
-                entries = self.status['public_servers']
-                end = min(offset + 8, len(entries))
-                return {'servers': entries[offset:end], 'next_offset': end if end < len(entries) else None}
-            return self.request.return_value
-        self.request.side_effect = answer
+        self.settings = {}
+        mock.patch.object(client.oe, 'read_setting', create=True,
+                          side_effect=lambda module, name: self.settings.get(name)).start()
+        mock.patch.object(client.oe, 'write_setting', create=True,
+                          side_effect=lambda module, name, value:
+                          self.settings.__setitem__(name, value)).start()
         self.progress_patcher = mock.patch.object(client, 'progress')
         self.progress = self.progress_patcher.start()
         self.numeric = mock.patch.object(client, 'NumericEntry').start()
@@ -117,25 +105,6 @@ class EthernetDialogTests(unittest.TestCase):
         self.status['health']['state'] = 'healthy'
         self.status['profile']['state'] = 'not_saved'
         self.assertIn('[COLOR green]', client.row_values(self.status)['CalibrationHealth'])
-
-    def test_experimental_https_is_explicit_selected_and_needs_consent_without_discovery(self):
-        self.dialog.select.side_effect = [0, 2]
-        self.dialog.yesno.return_value = True
-        client.open_advanced()
-        self.request.assert_any_call('start', public=True, consent=True,
-                                     backend='cloudflare_https_experimental')
-        self.assertFalse(any(call.args[0] == 'catalogue' for call in self.request.call_args_list))
-        self.numeric.assert_not_called()
-        self.progress.assert_called_once()
-        self.assertIn('33700', self.dialog.select.call_args.args[1])
-
-    def test_https_decline_and_picker_cancel_make_no_traffic_request(self):
-        for answers in ([0, 2], [0, -1]):
-            self.request.reset_mock()
-            self.dialog.select.side_effect = answers
-            self.dialog.yesno.return_value = False
-            client.open_advanced()
-            self.assertFalse(any(call.args[0] == 'start' for call in self.request.call_args_list))
 
     def test_https_profile_label_does_not_certify_health_or_show_lan_speeds(self):
         self.status['profile'].update(kind='public_error_checked',
@@ -215,7 +184,7 @@ class EthernetDialogTests(unittest.TestCase):
 
     def test_unsupported_adapter_does_not_offer_a_scan(self):
         self.status['supported'] = False
-        client.open_advanced()
+        client.open_menu()
         self.dialog.select.assert_not_called()
         self.request.assert_called_once_with('status')
 
@@ -227,59 +196,99 @@ class EthernetDialogTests(unittest.TestCase):
         self.assertIn('33650', client.timing_values(self.status)[1])
         self.assertNotIn('33650', rows['CalibrationHealth'])
 
-    def test_cancelled_disruption_warning_does_not_start_traffic(self):
+    def test_fix_menu_offers_movie_iperf_previous_factory_and_manual_only(self):
+        self.dialog.select.return_value = -1
+        client.open_menu()
+        self.dialog.select.assert_called_once_with(
+            '33620', ['33793', '33794', '33637', '33638', '33686'])
+        self.request.assert_called_once_with('status')
+        with self.english():
+            self.assertEqual(client.oe._(33793), 'Test with a movie on your network (recommended)')
+        fix = mock.patch.object(client, 'open_dialog').start()
         self.dialog.select.return_value = 0
-        self.dialog.yesno.return_value = False
-        client.open_advanced()
-        self.request.assert_called_once_with('status')
-        self.dialog.input.assert_not_called()
+        client.open_menu()
+        fix.assert_called_once_with()
 
-    def test_public_opt_in_is_forwarded_only_after_explicit_confirmation(self):
-        self.dialog.select.side_effect = [0, 1, 1]
-        self.dialog.yesno.return_value = False
-        client.open_advanced()
-        self.request.assert_called_once_with('status')
-        self.dialog.select.side_effect = [0, 1, 1]
-        self.dialog.yesno.return_value = True
-        self.answers(['1.1.1.1', '5202'])
-        client.open_advanced()
-        self.request.assert_called_with('start', address='1.1.1.1', port=5202,
-                                        public=True, consent=True)
-        self.progress.assert_called_once()
-
-    def test_back_cancels_each_numeric_prompt(self):
-        for answers in ([None], ['192.168.2.79', None]):
-            with self.subTest(answers=answers):
+    def test_restore_and_factory_need_confirmation_and_wait_for_completion(self):
+        for choice, action in ((2, 'restore'), (3, 'clear')):
+            with self.subTest(action=action):
                 self.request.reset_mock()
-                self.dialog.select.side_effect = [0, 0]
-                self.dialog.yesno.return_value = True
-                self.answers(answers)
-                client.open_advanced()
+                self.progress.reset_mock()
+                self.dialog.select.return_value = choice
+                self.dialog.yesno.return_value = False
+                client.open_menu()
                 self.request.assert_called_once_with('status')
-        self.progress.assert_not_called()
+                self.dialog.yesno.return_value = True
+                client.open_menu()
+                self.dialog.yesno.assert_called_with('33620', '33639')
+                self.request.assert_called_with(action)
+                self.progress.assert_called_once()
+        tools.notification.assert_not_called()
 
-    def test_ip_and_port_use_numeric_keypads_with_fresh_defaults(self):
-        self.dialog.select.side_effect = [0, 0]
+    def test_manual_is_available_inside_the_fix_menu(self):
+        self.dialog.select.return_value = 4
+        self.dialog.yesno.return_value = True
+        self.answers(['0'])
+        client.open_menu()
+        self.request.assert_called_with('manual', index=0, consent=True)
+        self.assertFalse(any(call.args[0] == 'start' for call in self.request.call_args_list))
+
+    def test_iperf_lan_address_starts_full_test_and_is_remembered(self):
+        self.dialog.select.return_value = 1
         self.dialog.yesno.return_value = True
         self.answers(['192.168.2.79', '5201'])
         with mock.patch.object(client.xbmc, 'Keyboard') as keyboard:
-            client.open_advanced()
+            client.open_menu()
         keyboard.assert_not_called()
         self.assertEqual(self.numeric.call_args_list, [
             mock.call('service-CoreELEC-Ethernet-Numeric.xml', 'addon-path', 'Default',
                       heading=33644, kind=3, default='0.0.0.0'),
             mock.call('service-CoreELEC-Ethernet-Numeric.xml', 'addon-path', 'Default',
                       heading=33645, kind=0, default='5201')])
+        self.dialog.yesno.assert_called_once_with('33620', '33667')
         self.request.assert_called_with('start', address='192.168.2.79', port=5201,
                                         public=False, consent=False)
-
-    def test_factory_reset_waits_for_async_completion(self):
-        self.dialog.select.return_value = 2
-        self.dialog.yesno.return_value = True
-        client.open_advanced()
-        self.request.assert_called_with('clear')
         self.progress.assert_called_once()
-        tools.notification.assert_not_called()
+        self.answers([None])
+        client.open_menu()
+        self.assertEqual(self.numeric.call_args.kwargs['default'], '192.168.2.79')
+
+    def test_iperf_internet_address_needs_consent_before_any_traffic(self):
+        self.dialog.select.return_value = 1
+        self.dialog.yesno.return_value = False
+        self.answers(['1.1.1.1', '5202'])
+        client.open_menu()
+        self.dialog.yesno.assert_called_once_with('33620', '33643')
+        self.request.assert_called_once_with('status')
+        self.assertEqual(self.settings, {})
+        self.dialog.yesno.return_value = True
+        self.answers(['1.1.1.1', '5202'])
+        client.open_menu()
+        self.request.assert_called_with('start', address='1.1.1.1', port=5202,
+                                        public=True, consent=True)
+        self.progress.assert_called_once()
+
+    def test_back_cancels_each_iperf_prompt(self):
+        for answers in ([None], ['192.168.2.79', None]):
+            with self.subTest(answers=answers):
+                self.request.reset_mock()
+                self.dialog.select.return_value = 1
+                self.answers(answers)
+                client.open_menu()
+                self.request.assert_called_once_with('status')
+        self.dialog.yesno.assert_not_called()
+        self.progress.assert_not_called()
+
+    def test_dialog_text_is_short(self):
+        source = (Path(__file__).resolve().parents[1] /
+                  'language/resource.language.en_gb/strings.po').read_text()
+        for number in (33639, 33643, 33667, 33687, 33761, 33780):
+            text = re.search(r'msgctxt "#%d"\nmsgid "(.*)"' % number, source).group(1)
+            lines = text.split('[CR]')
+            self.assertLessEqual(len(lines), 2, number)
+            self.assertTrue(all(len(line) <= 70 for line in lines), number)
+        self.assertNotIn('Cloudflare', source)
+        self.assertNotIn('Advanced Ethernet options', source)
 
     def test_last_verified_speeds_do_not_certify_changed_live_link(self):
         self.status.update(health={'state': 'link_down'},
@@ -476,15 +485,6 @@ class EthernetDialogTests(unittest.TestCase):
             client.progress()
         self.dialog.ok.assert_called_with('33620', '33664')
 
-    def test_manual_is_available_inside_the_calibration_action_menu(self):
-        self.dialog.select.return_value = 3
-        self.dialog.yesno.return_value = True
-        self.answers(['0'])
-        client.open_advanced()
-        self.request.assert_called_with('manual', index=0, consent=True)
-        self.assertIn('33686', self.dialog.select.call_args.args[1])
-        self.assertFalse(any(call.args[0] == 'start' for call in self.request.call_args_list))
-
     def english(self):
         import json
         import re
@@ -501,11 +501,10 @@ class EthernetDialogTests(unittest.TestCase):
             self.assertTrue(checked.startswith('Test passed.'))
             self.assertIn('no new calibration was saved', checked)
             self.assertIn('Gigabit speed not measured', checked)
-            for backend in ('iperf3', 'cloudflare_https_experimental'):
-                saved = client.result_message({'phase': 'public_complete', 'traffic_backend': backend})
-                self.assertTrue(saved.startswith('Calibration saved.'))
-                self.assertIn('Gigabit speed not measured', saved)
-                self.assertNotIn('error checks', saved.lower())
+            saved = client.result_message({'phase': 'public_complete', 'traffic_backend': 'iperf3'})
+            self.assertTrue(saved.startswith('Calibration saved.'))
+            self.assertIn('Gigabit speed not measured', saved)
+            self.assertNotIn('error checks', saved.lower())
 
     def test_actual_current_factory_and_saved_manual_indices_are_distinct(self):
         self.status.update(timing={'factory': True, 'index': 0, 'state': 'pending'})
@@ -714,13 +713,6 @@ class EthernetDialogTests(unittest.TestCase):
             self.assertIn('Check the timing status', failed)
             self.assertIn('restore failed', failed)
 
-    def test_custom_public_consent_still_requires_permission_for_repair(self):
-        self.dialog.select.side_effect = [0, 1, 1]
-        self.dialog.yesno.return_value = True
-        self.numeric.return_value.result = None
-        client.open_advanced()
-        self.dialog.yesno.assert_called_once_with('33620', '33643')
-
     def entry(self, kind=3, default='0.0.0.0'):
         entry = NumericEntry(heading=33644, kind=kind, default=default)
         entry.getControl = mock.Mock()
@@ -770,93 +762,6 @@ class EthernetDialogTests(unittest.TestCase):
         port.getControl.return_value.setLabel.assert_called_with('33673')
         port.onClick(24)
         self.assertIsNone(port.result)
-
-    def test_public_preset_selection_requires_no_address_or_port_typing(self):
-        self.dialog.select.side_effect = [0, 1, 0, 0, 1]
-        self.dialog.yesno.return_value = True
-        client.open_advanced()
-        self.numeric.assert_not_called()
-        self.request.assert_called_with('start', preset='scaleway-france',
-                                        port=5201, public=True, consent=True)
-        self.progress.assert_called_once()
-        self.assertIn('Scaleway - France (ping.online.net)',
-                      self.dialog.select.call_args_list[3].args[1][0])
-        self.assertIn('Moji - France (iperf3.moji.fr)',
-                      self.dialog.select.call_args_list[3].args[1][1])
-
-    def test_public_picker_back_starts_no_job_or_dns(self):
-        self.dialog.select.side_effect = [0, 1, -1]
-        client.open_advanced()
-        self.request.assert_called_once_with('status')
-        self.numeric.assert_not_called()
-        self.dialog.yesno.assert_not_called()
-
-    def test_custom_public_entry_retains_ip_and_fresh_port(self):
-        self.dialog.select.side_effect = [0, 1, 1]
-        self.dialog.yesno.return_value = True
-        self.answers(['1.1.1.1', '5201'])
-        client.open_advanced()
-        self.request.assert_called_with('start', address='1.1.1.1', port=5201,
-                                        public=True, consent=True)
-
-    def test_consent_describes_measured_duration_without_changing_restore_warning(self):
-        self.dialog.select.side_effect = [0, 0]
-        self.dialog.yesno.return_value = False
-        client.open_advanced()
-        self.dialog.yesno.assert_called_once_with('33620', '33667')
-        self.dialog.reset_mock()
-        self.dialog.select.side_effect = None
-        self.dialog.select.return_value = 1
-        client.open_advanced()
-        self.dialog.yesno.assert_called_once_with('33620', '33639')
-        source = (Path(__file__).resolve().parents[1] /
-                  'language/resource.language.en_gb/strings.po').read_text()
-        for number in (33639, 33643, 33667, 33687, 33703, 33761, 33780):
-            text = re.search(r'msgctxt "#%d"\nmsgid "(.*)"' % number, source).group(1)
-            lines = text.split('[CR]')
-            self.assertLessEqual(len(lines), 2, number)
-            self.assertTrue(all(len(line) <= 70 for line in lines), number)
-        self.assertIn('(up to 25 minutes)', source)
-
-    def test_directory_host_and_port_back_do_not_start_tests(self):
-        for selections in ([0, 1, 0, -1], [0, 1, 0, 0, -1]):
-            self.request.reset_mock()
-            self.dialog.select.side_effect = selections
-            client.open_advanced()
-            self.assertFalse(any(call.args[0] == 'start' for call in self.request.call_args_list))
-        self.progress.assert_not_called()
-
-    def test_unsupported_directory_entry_is_visible_and_explained_without_testing(self):
-        self.status['public_servers'][0]['unsupported_reason'] = 'IPv6-only server'
-        self.dialog.select.side_effect = [0, 1, 0, 0]
-        client.open_advanced()
-        self.dialog.ok.assert_called_with('33620', 'IPv6-only server')
-        self.assertIn('33679', self.dialog.select.call_args.args[1][0])
-        self.progress.assert_not_called()
-        self.numeric.assert_not_called()
-
-    def test_port_range_selection_and_stale_status_are_not_silent_fallback(self):
-        self.status['public_servers'][1]['status'] = 'OOS 10/2026'
-        self.dialog.select.side_effect = [0, 1, 0, 1, 40]
-        self.dialog.yesno.return_value = True
-        client.open_advanced()
-        self.request.assert_called_with('start', preset='iperf3.moji.fr', port=5240,
-                                        public=True, consent=True)
-        self.assertIn('OOS 10/2026', self.dialog.yesno.call_args.args[1])
-        self.assertIn('2026-11-22', self.dialog.yesno.call_args.args[1])
-        self.assertEqual(self.dialog.select.call_args.args[1], [str(port) for port in range(5200, 5241)])
-
-    def test_region_pagination_includes_every_host_in_selection(self):
-        template = self.status['public_servers'][0]
-        self.status['public_servers'] = [
-            dict(template, id='server-' + str(index), hostname='host' + str(index))
-            for index in range(10)]
-        self.dialog.select.side_effect = [0, 1, 0, 9, 1]
-        self.dialog.yesno.return_value = True
-        client.open_advanced()
-        self.assertEqual(sum(call.args[0] == 'catalogue' for call in self.request.call_args_list), 2)
-        self.assertEqual(len(self.dialog.select.call_args_list[3].args[1]), 10)
-        self.request.assert_called_with('start', preset='server-9', port=5201, public=True, consent=True)
 
     def test_public_saved_profile_is_explicitly_not_a_gigabit_speed_result(self):
         self.status['profile']['kind'] = 'public_error_checked'
@@ -916,7 +821,7 @@ class EthernetDialogTests(unittest.TestCase):
 
     def test_service_failure_is_reported_not_treated_as_success(self):
         self.request.side_effect = OSError('socket unavailable')
-        client.open_advanced()
+        client.open_menu()
         self.dialog.ok.assert_called_once()
         self.progress.assert_not_called()
 

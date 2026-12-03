@@ -31,7 +31,7 @@ MIN_AUTO_BYTES = 1_000_000_000
 MIN_FOUND_BYTES = 256 * 1024 ** 2
 READ_CHUNK = 1024 ** 2
 READ_LIMIT_BYTES = 64 * 1024 ** 3
-READ_LIMIT_SECONDS = 20 * 60
+READ_LIMIT_SECONDS = 30 * 60
 SEARCH_LIMITS = {'depth': 3, 'folders': 200, 'files': 2000, 'seconds': 15}
 SHARE_RESULT = {'no_timing': 33772, 'no_traffic': 33773, 'too_slow': 33774, 'not_onboard': 33775}
 HEALTH = {'healthy': 33621, 'corruption': 33622, 'unknown': 33623,
@@ -316,9 +316,7 @@ def result_message(state):
             text += '\n' + oe._(33650)
         return text
     if phase == 'public_complete':
-        return oe._(33705 if state.get('traffic_backend',
-                    state.get('profile', {}).get('traffic_backend')) ==
-                    'cloudflare_https_experimental' else 33682)
+        return oe._(33682)
     if phase == 'manually_set':
         return oe._(33692) % state['index']
     if phase in ('cleared', 'restored', 'cancelled'):
@@ -381,7 +379,7 @@ def share_progress_values(state, cancelled=False):
     if phase == 'share_scanning' and type(number) is int and type(total) is int and total > 0:
         line = oe._(33767) % (number, total)
         percent = min(80, int(80 * (number - 1) / total))
-        remaining = (total - number + 1) * 10 + 60
+        remaining = (total - number + 1) * 20 + 60
     elif phase in ('share_verifying', 'verification_failed', 'saving'):
         line = oe._(33769)
         percent, remaining = 85, 40
@@ -719,8 +717,25 @@ def open_manual_dialog():
         xbmcgui.Dialog().ok(oe._(TITLE), str(error))
 
 
+def iperf_test(dialog):
+    """One iPerf3 option: the address decides whether the internet-consent wording applies."""
+    last = oe.read_setting('ethernet', 'iperf_server') or '0.0.0.0'
+    address = prompt(33644, 3, last)
+    if not address:
+        return
+    port = prompt(33645, 0, '5201')
+    if not port:
+        return
+    public = ipaddress.ip_address(address).is_global
+    if not dialog.yesno(oe._(TITLE), oe._(33643 if public else 33667)):
+        return
+    oe.write_setting('ethernet', 'iperf_server', address)
+    request('start', address=address, port=int(port), public=public, consent=public)
+    progress()
+
+
 @log.log_function()
-def open_advanced():
+def open_menu():
     try:
         status = request('status')
         if status['busy']:
@@ -730,88 +745,18 @@ def open_advanced():
             xbmcgui.Dialog().ok(oe._(TITLE), oe._(33626))
             return
         dialog = xbmcgui.Dialog()
-        action = dialog.select(oe._(TITLE),
-                               [oe._(33636), oe._(33637), oe._(33638), oe._(33686)])
-        if action < 0:
-            return
-        if action == 3:
+        action = dialog.select(oe._(TITLE), [oe._(33793), oe._(33794), oe._(33637),
+                                             oe._(33638), oe._(33686)])
+        if action == 0:
+            open_dialog()
+        elif action == 1:
+            iperf_test(dialog)
+        elif action in (2, 3):
+            if dialog.yesno(oe._(TITLE), oe._(33639)):
+                request('restore' if action == 2 else 'clear')
+                progress()
+        elif action == 4:
             open_manual_dialog()
-            return
-        if action in (1, 2):
-            if not dialog.yesno(oe._(TITLE), oe._(33639)):
-                return
-            request('restore' if action == 1 else 'clear')
-            progress()
-            return
-        mode = dialog.select(oe._(33640), [oe._(33641), oe._(33642), oe._(33700)])
-        if mode < 0:
-            return
-        if mode == 2:
-            if not dialog.yesno(oe._(TITLE), oe._(33703)):
-                return
-            request('start', public=True, consent=True, backend='cloudflare_https_experimental')
-            progress()
-            return
-        public = mode == 1
-        preset = None
-        selected_port = None
-        server = None
-        if public:
-            catalogue = status['public_catalogue']
-            regions = catalogue['regions']
-            region = dialog.select(oe._(33675) % catalogue['source_date'],
-                                   regions + [oe._(33669)])
-            if region < 0:
-                return
-            if region < len(regions):
-                servers = []
-                offset = 0
-                while offset is not None:
-                    page = request('catalogue', region=regions[region], offset=offset)
-                    servers.extend(page['servers'])
-                    following = page['next_offset']
-                    if following is not None and (type(following) is not int or following <= offset):
-                        raise ValueError('Invalid public directory page')
-                    offset = following
-                labels = [entry['label'] + ' (' + entry['hostname'] + ') - ' +
-                          (oe._(33679) if entry['unsupported_reason'] else entry['status'])
-                          for entry in servers]
-                selected = dialog.select(oe._(33668), labels)
-                if selected < 0:
-                    return
-                server = servers[selected]
-                if server['unsupported_reason']:
-                    dialog.ok(oe._(TITLE), server['unsupported_reason'])
-                    return
-                preset = server['id']
-                ports = list(range(server['port_first'], server['port_last'] + 1))
-                if len(ports) > 1:
-                    selected = dialog.select(oe._(33676), [str(port) for port in ports],
-                                             preselect=ports.index(server['port']))
-                    if selected < 0:
-                        return
-                    selected_port = ports[selected]
-                else:
-                    selected_port = ports[0]
-        message = oe._(33643 if public else 33667)
-        if server is not None:
-            message += '\n' + (oe._(33678) % status['public_catalogue']['source_date'])
-            if server['status'].startswith('OOS'):
-                message += '\n' + (oe._(33677) % server['status'])
-        if not dialog.yesno(oe._(TITLE), message):
-            return
-        if preset is not None:
-            request('start', preset=preset, port=selected_port, public=True, consent=True)
-            progress()
-            return
-        address = prompt(33644, 3, '0.0.0.0')
-        if not address:
-            return
-        port = prompt(33645, 0, '5201')
-        if not port:
-            return
-        request('start', address=address, port=int(port), public=public, consent=public)
-        progress()
     except (OSError, ValueError, KeyError, TypeError) as error:
         log.log('Ethernet calibration request failed: %s' % error, log.ERROR)
         xbmcgui.Dialog().ok(oe._(TITLE), str(error))
