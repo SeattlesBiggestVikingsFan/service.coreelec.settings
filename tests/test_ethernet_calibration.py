@@ -96,6 +96,11 @@ class EthernetDialogTests(unittest.TestCase):
         self.numeric = mock.patch.object(client, 'NumericEntry').start()
         self.numeric.return_value.result = None
 
+    def menu(self, *choices):
+        """Queue Fix Ethernet list picks; the list then gets Back (-1)."""
+        queue = list(choices)
+        self.dialog.select.side_effect = lambda *args, **kwargs: queue.pop(0) if queue else -1
+
     def answers(self, values):
         self.numeric.side_effect = [types.SimpleNamespace(result=value, doModal=mock.Mock())
                                     for value in values]
@@ -197,44 +202,77 @@ class EthernetDialogTests(unittest.TestCase):
         self.assertNotIn('33650', rows['CalibrationHealth'])
 
     def test_fix_menu_offers_movie_iperf_previous_factory_and_manual_only(self):
-        self.dialog.select.return_value = -1
+        self.menu()
         client.open_menu()
         self.dialog.select.assert_called_once_with(
-            '33620', ['33793', '33794', '33637', '33638', '33686'])
+            '33620', ['33793', '33794', '33637', '33638', '33686'], preselect=0)
         self.request.assert_called_once_with('status')
         with self.english():
             self.assertEqual(client.oe._(33793), 'Test with a movie on your network (recommended)')
         fix = mock.patch.object(client, 'open_dialog').start()
-        self.dialog.select.return_value = 0
+        self.menu(0)
         client.open_menu()
         fix.assert_called_once_with()
+
+    def test_every_option_returns_to_the_fix_list_and_only_back_exits(self):
+        flows = {0: mock.patch.object(client, 'open_dialog').start(),
+                 4: mock.patch.object(client, 'open_manual_dialog').start()}
+        self.dialog.yesno.return_value = False
+        self.answers([None])
+        self.menu(0, 1, 2, 3, 4)
+        client.open_menu()
+        self.assertEqual([call.kwargs['preselect'] for call in self.dialog.select.call_args_list],
+                         [0, 0, 1, 2, 3, 4])
+        for flow in flows.values():
+            flow.assert_called_once_with()
+        self.progress.assert_not_called()
+
+    def test_finished_and_failed_actions_return_to_the_fix_list(self):
+        self.dialog.yesno.return_value = True
+        self.menu(2)
+        client.open_menu()
+        self.request.assert_any_call('restore')
+        self.progress.assert_called_once_with()
+        self.assertEqual(self.dialog.select.call_count, 2)
+        self.request.side_effect = [self.status, OSError('boom'), self.status]
+        self.menu(3)
+        client.open_menu()
+        self.dialog.ok.assert_called_once_with('33620', 'boom')
+        self.assertEqual(self.dialog.select.call_count, 4)
+
+    def test_menu_exits_when_a_test_is_still_running_after_progress(self):
+        self.status['busy'] = True
+        client.open_menu()
+        self.progress.assert_called_once_with()
+        self.dialog.select.assert_not_called()
 
     def test_restore_and_factory_need_confirmation_and_wait_for_completion(self):
         for choice, action in ((2, 'restore'), (3, 'clear')):
             with self.subTest(action=action):
                 self.request.reset_mock()
                 self.progress.reset_mock()
-                self.dialog.select.return_value = choice
+                self.menu(choice)
                 self.dialog.yesno.return_value = False
                 client.open_menu()
-                self.request.assert_called_once_with('status')
+                self.assertEqual({call.args for call in self.request.call_args_list}, {('status',)})
                 self.dialog.yesno.return_value = True
+                self.menu(choice)
                 client.open_menu()
                 self.dialog.yesno.assert_called_with('33620', '33639')
-                self.request.assert_called_with(action)
+                self.request.assert_any_call(action)
                 self.progress.assert_called_once()
         tools.notification.assert_not_called()
 
     def test_manual_is_available_inside_the_fix_menu(self):
-        self.dialog.select.return_value = 4
+        self.menu(4)
         self.dialog.yesno.return_value = True
         self.answers(['0'])
         client.open_menu()
-        self.request.assert_called_with('manual', index=0, consent=True)
+        self.request.assert_any_call('manual', index=0, consent=True)
         self.assertFalse(any(call.args[0] == 'start' for call in self.request.call_args_list))
 
     def test_iperf_lan_address_starts_full_test_and_is_remembered(self):
-        self.dialog.select.return_value = 1
+        self.menu(1)
         self.dialog.yesno.return_value = True
         self.answers(['192.168.2.79', '5201'])
         with mock.patch.object(client.xbmc, 'Keyboard') as keyboard:
@@ -246,25 +284,27 @@ class EthernetDialogTests(unittest.TestCase):
             mock.call('service-CoreELEC-Ethernet-Numeric.xml', 'addon-path', 'Default',
                       heading=33645, kind=0, default='5201')])
         self.dialog.yesno.assert_called_once_with('33620', '33667')
-        self.request.assert_called_with('start', address='192.168.2.79', port=5201,
+        self.request.assert_any_call('start', address='192.168.2.79', port=5201,
                                         public=False, consent=False)
         self.progress.assert_called_once()
         self.answers([None])
+        self.menu(1)
         client.open_menu()
         self.assertEqual(self.numeric.call_args.kwargs['default'], '192.168.2.79')
 
     def test_iperf_internet_address_needs_consent_before_any_traffic(self):
-        self.dialog.select.return_value = 1
+        self.menu(1)
         self.dialog.yesno.return_value = False
         self.answers(['1.1.1.1', '5202'])
         client.open_menu()
         self.dialog.yesno.assert_called_once_with('33620', '33643')
-        self.request.assert_called_once_with('status')
+        self.assertEqual({call.args for call in self.request.call_args_list}, {('status',)})
         self.assertEqual(self.settings, {})
         self.dialog.yesno.return_value = True
         self.answers(['1.1.1.1', '5202'])
+        self.menu(1)
         client.open_menu()
-        self.request.assert_called_with('start', address='1.1.1.1', port=5202,
+        self.request.assert_any_call('start', address='1.1.1.1', port=5202,
                                         public=True, consent=True)
         self.progress.assert_called_once()
 
@@ -272,10 +312,10 @@ class EthernetDialogTests(unittest.TestCase):
         for answers in ([None], ['192.168.2.79', None]):
             with self.subTest(answers=answers):
                 self.request.reset_mock()
-                self.dialog.select.return_value = 1
+                self.menu(1)
                 self.answers(answers)
                 client.open_menu()
-                self.request.assert_called_once_with('status')
+                self.assertEqual({call.args for call in self.request.call_args_list}, {('status',)})
         self.dialog.yesno.assert_not_called()
         self.progress.assert_not_called()
 

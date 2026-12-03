@@ -736,27 +736,37 @@ def iperf_test(dialog):
 
 @log.log_function()
 def open_menu():
-    try:
-        status = request('status')
-        if status['busy']:
-            progress()
-            return
-        if not status['supported']:
-            xbmcgui.Dialog().ok(oe._(TITLE), oe._(33626))
-            return
-        dialog = xbmcgui.Dialog()
-        action = dialog.select(oe._(TITLE), [oe._(33793), oe._(33794), oe._(33637),
-                                             oe._(33638), oe._(33686)])
-        if action == 0:
-            open_dialog()
-        elif action == 1:
-            iperf_test(dialog)
-        elif action in (2, 3):
-            if dialog.yesno(oe._(TITLE), oe._(33639)):
-                request('restore' if action == 2 else 'clear')
+    """Fix Ethernet list; every option returns here, only Back on the list itself exits."""
+    dialog = xbmcgui.Dialog()
+    action = 0
+    while True:
+        try:
+            status = request('status')
+            if status['busy']:
                 progress()
-        elif action == 4:
-            open_manual_dialog()
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        log.log('Ethernet calibration request failed: %s' % error, log.ERROR)
-        xbmcgui.Dialog().ok(oe._(TITLE), str(error))
+                return
+            if not status['supported']:
+                dialog.ok(oe._(TITLE), oe._(33626))
+                return
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            log.log('Ethernet calibration request failed: %s' % error, log.ERROR)
+            dialog.ok(oe._(TITLE), str(error))
+            return
+        action = dialog.select(oe._(TITLE), [oe._(33793), oe._(33794), oe._(33637),
+                                             oe._(33638), oe._(33686)], preselect=action)
+        if action not in range(5):
+            return
+        try:
+            if action == 0:
+                open_dialog()
+            elif action == 1:
+                iperf_test(dialog)
+            elif action in (2, 3):
+                if dialog.yesno(oe._(TITLE), oe._(33639)):
+                    request('restore' if action == 2 else 'clear')
+                    progress()
+            elif action == 4:
+                open_manual_dialog()
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            log.log('Ethernet calibration request failed: %s' % error, log.ERROR)
+            dialog.ok(oe._(TITLE), str(error))
