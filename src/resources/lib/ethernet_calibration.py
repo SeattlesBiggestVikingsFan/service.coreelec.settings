@@ -30,6 +30,7 @@ VIDEO_EXTENSIONS = ('.mkv', '.mp4', '.m4v', '.m2ts', '.mts', '.ts', '.avi', '.mo
 MIN_AUTO_BYTES = 1_000_000_000
 MIN_FOUND_BYTES = 256 * 1024 ** 2
 READ_CHUNK = 1024 ** 2
+STATUS_RETRIES = 20
 READ_LIMIT_BYTES = 64 * 1024 ** 3
 READ_LIMIT_SECONDS = 30 * 60
 SEARCH_LIMITS = {'depth': 3, 'folders': 200, 'files': 2000, 'seconds': 15}
@@ -392,15 +393,41 @@ def share_progress_values(state, cancelled=False):
     return percent, line + '\n' + (oe._(33770) % minutes if minutes > 1 else oe._(33787))
 
 
+def try_cancel():
+    try:
+        request('cancel')
+        return True
+    except (OSError, ValueError) as error:
+        log.log('Ethernet cancel request failed: %s' % error, log.WARNING)
+        return False
+
+
 def progress(reader=None):
     dialog = xbmcgui.DialogProgress()
     dialog.create(oe._(TITLE), oe._(33768 if reader else 33627))
     monitor = xbmc.Monitor()
     cancelled = False
     closed = False
+    failures = 0
+    state = {'phase': 'checking'}
     try:
         while not monitor.abortRequested():
-            state = request('status')
+            # A busy daemon can miss a poll; keep the dialog (and Stop) until it answers again.
+            try:
+                state = request('status')
+                failures = 0
+            except (OSError, ValueError) as error:
+                failures += 1
+                log.log('Ethernet status poll failed: %s' % error, log.WARNING)
+                if failures > STATUS_RETRIES:
+                    try_cancel()
+                    raise ValueError(oe._(33647))
+                if dialog.iscanceled() and not cancelled:
+                    cancelled = try_cancel()
+                if monitor.waitForAbort(0.5):
+                    try_cancel()
+                    return
+                continue
             if not state['busy']:
                 dialog.close()
                 closed = True
@@ -414,8 +441,7 @@ def progress(reader=None):
                     log.log('Share traffic report skipped: %s' % error, log.DEBUG)
             can_cancel = state['phase'] not in ('clearing', 'restoring', 'manual_saving')
             if dialog.iscanceled() and not cancelled and can_cancel:
-                request('cancel')
-                cancelled = True
+                cancelled = try_cancel()
             if reader is not None:
                 percent, message = share_progress_values(state, cancelled)
             else:
@@ -423,9 +449,9 @@ def progress(reader=None):
             dialog.update(percent, message)
             if monitor.waitForAbort(0.25):
                 if can_cancel:
-                    request('cancel')
+                    try_cancel()
                 return
-        request('cancel')
+        try_cancel()
     finally:
         if not closed:
             dialog.close()
@@ -579,8 +605,14 @@ class ShareReader(threading.Thread):
             if self.total == before:
                 self.stopping.wait(0.5)
 
-    def ready(self, seconds=45):
-        return self.accessible.wait(seconds)
+    def ready(self, seconds=45, cancelled=None):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if self.accessible.wait(0.25):
+                return True
+            if cancelled is not None and cancelled():
+                return None
+        return self.accessible.is_set()
 
     def stop(self):
         self.stopping.set()
@@ -632,7 +664,15 @@ def open_dialog():
         pause_playback()
         reader = ShareReader(path)
         reader.start()
-        if not reader.ready():
+        opening = xbmcgui.DialogProgress()
+        opening.create(oe._(TITLE), oe._(33768))
+        try:
+            ready = reader.ready(cancelled=opening.iscanceled)
+        finally:
+            opening.close()
+        if ready is None:
+            return
+        if not ready:
             dialog.ok(oe._(TITLE), oe._(33766))
             return
         address = share_address(path)
@@ -700,7 +740,7 @@ def open_manual_dialog():
         if not status['supported']:
             xbmcgui.Dialog().ok(oe._(TITLE), oe._(33626))
             return
-        current = status.get('timing', {}).get('index', status['profile'].get('index'))
+        current = (status.get('timing') or {}).get('index', (status.get('profile') or {}).get('index'))
         default = str(current) if type(current) is int and 0 <= current <= 31 else ''
         text = prompt(33688, 0, default, minimum=0, maximum=31)
         if text is None:

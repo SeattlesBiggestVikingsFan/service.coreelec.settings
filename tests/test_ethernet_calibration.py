@@ -170,6 +170,14 @@ class EthernetDialogTests(unittest.TestCase):
         self.dialog.yesno.assert_not_called()
         self.progress.assert_not_called()
 
+    def test_manual_tolerates_missing_timing(self):
+        self.status['timing'] = None
+        self.status['profile']['index'] = 7
+        mock.patch.object(client, 'prompt', return_value=None).start()
+        client.open_manual_dialog()
+        self.assertEqual(client.prompt.call_args.args[2], '7')
+        self.dialog.ok.assert_not_called()
+
     def test_manual_default_is_current_index_including_zero(self):
         self.status['profile']['index']=0
         self.status['timing']['index']=0
@@ -1072,6 +1080,51 @@ class FixEthernetTests(unittest.TestCase):
         text = progress.update.call_args.args[1]
         self.assertTrue(text.startswith('33767 3 12\n33770 '))
         self.dialog.ok.assert_called_once_with('33620', '33771 941')
+
+    def run_progress(self, cancel_after=None):
+        self.progress_patcher.stop()
+        progress = client.xbmcgui.DialogProgress.return_value
+        progress.iscanceled.side_effect = (lambda: True) if cancel_after == 0 else (lambda: False)
+        with mock.patch.object(client.xbmc, 'Monitor', create=True) as monitor:
+            monitor.return_value.abortRequested.return_value = False
+            monitor.return_value.waitForAbort.return_value = False
+            client.progress()
+
+    def test_progress_survives_missed_polls_and_retries_stop(self):
+        busy = {'busy': True, 'phase': 'scanning'}
+        done = {'busy': False, 'phase': 'cancelled', 'changed': False}
+        # Missed poll, failed Stop, then the Stop is retried until the daemon accepts it.
+        self.request.side_effect = [OSError('timeout'), OSError('timeout'), busy, {'accepted': True},
+                                    ValueError('busy'), done]
+        self.run_progress(cancel_after=0)
+        actions = [call.args[0] for call in self.request.call_args_list]
+        self.assertEqual(actions, ['status', 'cancel', 'status', 'cancel', 'status', 'status'])
+        self.dialog.ok.assert_called_once_with('33620', client.result_message(done))
+
+    def test_progress_stops_the_test_when_the_service_stays_unreachable(self):
+        self.request.side_effect = OSError('timeout')
+        with self.assertRaises(ValueError):
+            self.run_progress()
+        actions = [call.args[0] for call in self.request.call_args_list]
+        self.assertEqual(actions.count('status'), client.STATUS_RETRIES + 1)
+        self.assertEqual(actions[-1], 'cancel')
+        client.xbmcgui.DialogProgress.return_value.close.assert_called()
+
+    def test_share_open_wait_can_be_cancelled_without_starting(self):
+        reader = client.ShareReader('smb://nas/a.mkv')
+        self.assertIsNone(reader.ready(5, cancelled=lambda: True))
+        reader.accessible.set()
+        self.assertTrue(reader.ready(5, cancelled=lambda: True))
+        reader = mock.Mock()
+        reader.ready.return_value = None
+        mock.patch.object(client, 'ShareReader', return_value=reader).start()
+        mock.patch.object(client, 'choose_file', return_value='smb://nas/a.mkv').start()
+        mock.patch.object(client, 'pause_playback').start()
+        self.dialog.yesnocustom.side_effect = [1]
+        client.open_dialog()
+        self.assertEqual(self.start_calls(), [])
+        self.dialog.ok.assert_not_called()
+        reader.stop.assert_called_once()
 
     def test_share_results_are_short_and_specific(self):
         expected = {('complete', None, False): '33776', ('cancelled', None, True): '33777',
