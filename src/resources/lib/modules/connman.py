@@ -604,7 +604,7 @@ class connman(modules.Module):
                 window = oe.winOeMain
                 if not self.visible or window is None or not window.visible:
                     continue
-                if window.calibration_rows:
+                if getattr(window, 'calibration_rows', None):
                     ethernet_calibration.refresh_rows(window, stop)
             except (RuntimeError, AttributeError, IndexError) as error:
                 log.log('Ethernet status refresh failed: %s' % error, log.ERROR)
@@ -785,10 +785,15 @@ class connman(modules.Module):
             else:
                 self.struct['Timeservers']['settings'][setting]['value'] = ''
         settings = self.struct[dbus_connman.PATH_TECH_ETHERNET]['settings']
-        values, info = ethernet_calibration.menu_status(with_help=True)
+        values, info, supported = ethernet_calibration.rows_status()
         for name, value in values.items():
             settings[name]['value'] = value
         settings['CalibrationTiming']['InfoText'] = info
+        for name in ('CalibrationHealth', 'CalibrationTiming', 'Calibration'):
+            if supported:
+                settings[name].pop('hidden', None)
+            else:
+                settings[name]['hidden'] = 'true'
         oe.winOeMain.build_menu(self.struct)
 
     @log.log_function()

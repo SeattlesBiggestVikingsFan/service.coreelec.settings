@@ -34,6 +34,14 @@ STATUS_RETRIES = 20
 READ_LIMIT_BYTES = 64 * 1024 ** 3
 READ_LIMIT_SECONDS = 30 * 60
 SEARCH_LIMITS = {'depth': 3, 'folders': 200, 'files': 2000, 'seconds': 15}
+LINK_WAIT_SECONDS = 20
+LINK_CHECK_PHASES = ('cleared', 'restored', 'manually_set', 'cancelled', 'failed',
+                     'corruption', 'inconclusive', 'public_complete')
+CONTROL_PHASES = ('clearing', 'restoring', 'manual_saving')
+READER_STOP_SECONDS = 3
+PROMPT_SNOOZE_SECONDS = 6 * 3600
+MENU = ((33793, 'share'), (33794, 'iperf'), (33637, 'restore'), (33638, 'clear'), (33686, 'manual'))
+RECOVERY_MENU = MENU[2:]
 SHARE_RESULT = {'no_timing': 33772, 'no_traffic': 33773, 'too_slow': 33774, 'not_onboard': 33775}
 HEALTH = {'healthy': 33621, 'corruption': 33622, 'unknown': 33623,
           'insufficient_traffic': 33624, 'link_down': 33625,
@@ -48,16 +56,28 @@ PHASE = {'starting': 33627, 'scanning': 33632, 'verifying_send': 33633,
          'share_verifying': 33769}
 
 
+class LostReply(OSError):
+    """The request reached the service but no usable reply came back."""
+
+
 def request(action, **kwargs):
     payload = dict(kwargs, version=1, action=action)
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as client:
         client.settimeout(3)
         client.connect(SOCKET_PATH)
         client.sendall(json.dumps(payload).encode())
-        message = client.recv(8193)
+        try:
+            message = client.recv(8193)
+        except OSError as error:
+            raise LostReply('No reply to %s: %s' % (action, error)) from error
+    if not message:
+        raise LostReply('Empty reply to %s' % action)
     if len(message) > 8192:
-        raise ValueError('Calibration service response is too large')
-    response = json.loads(message)
+        raise LostReply('Calibration service response is too large')
+    try:
+        response = json.loads(message)
+    except ValueError as error:
+        raise LostReply('Unreadable reply to %s: %s' % (action, error)) from error
     if not isinstance(response, dict):
         raise ValueError(oe._(33647))
     if response.get('version') != 1 or response.get('ok') is not True:
@@ -143,19 +163,32 @@ def row_values(status):
             'CalibrationTiming': current}
 
 
-def menu_status(with_help=False):
+def rows_status():
+    """Row values, help text and whether this box has a calibration service at all."""
+    supported = True
     try:
         status = request('status')
+        supported = status.get('supported') is not False
         values, info = row_values(status), timing_values(status)[1]
     except (OSError, ValueError, KeyError, TypeError) as error:
-        log.log('Ethernet calibration status unavailable: %s' % error, log.ERROR)
+        # No socket means no calibration service on this box; that is not an error.
+        missing = isinstance(error, FileNotFoundError)
+        supported = not missing
+        # A stale socket after a service crash refuses every 2 s refresh; keep that quiet too.
+        quiet = missing or isinstance(error, ConnectionRefusedError)
+        log.log('Ethernet calibration status unavailable: %s' % error, log.DEBUG if quiet else log.ERROR)
         values = {name: oe._(33647) for name in ('CalibrationHealth', 'CalibrationTiming')}
         info = oe._(33647)
+    return values, info, supported
+
+
+def menu_status(with_help=False):
+    values, info, _ = rows_status()
     return (values, info) if with_help else values
 
 
 def refresh_rows(window, stop=None):
-    rows = window.calibration_rows
+    rows = getattr(window, 'calibration_rows', None)
     if not rows or stop is not None and stop.is_set():
         return
     values, info = menu_status(with_help=True)
@@ -312,6 +345,8 @@ def share_result_message(state):
 def result_message(state):
     phase = state['phase']
     if phase == 'complete':
+        if state.get('changed') is False:
+            return oe._(33795)
         text = oe._(33646)
         if state.get('profile', {}).get('margin') == 'reduced':
             text += '\n' + oe._(33650)
@@ -402,9 +437,51 @@ def try_cancel():
         return False
 
 
-def progress(reader=None):
+def send(action, **kwargs):
+    """Sends a job request once; a lost reply leaves the outcome unknown, so ask the service."""
+    try:
+        request(action, **kwargs)
+    except (LostReply, socket.timeout) as error:
+        log.log('Ethernet %s reply lost: %s' % (action, error), log.WARNING)
+        try:
+            if request('status').get('busy'):
+                return
+        except (OSError, ValueError) as status_error:
+            log.log('Ethernet status after lost reply failed: %s' % status_error, log.WARNING)
+        raise ValueError(oe._(33798))
+
+
+def link_warning(state, dialog, monitor):
+    """After a timing change, warn when Ethernet comes back slower than gigabit."""
+    if state.get('phase') not in LINK_CHECK_PHASES or 'adapter' not in state:
+        return None
+    deadline = time.monotonic() + LINK_WAIT_SECONDS
+    # Kodi shares one progress window; if Cancel is still set, it is stale and must not skip.
+    stale_cancel = dialog.iscanceled()
+    dialog.update(0, oe._(33797))
+    while True:
+        adapter = state.get('adapter') or {}
+        if adapter.get('gigabit_full'):
+            return None
+        speed = adapter.get('speed_mbps')
+        if adapter.get('carrier') and type(speed) is int and 0 < speed < 1000:
+            return oe._(33796) % speed
+        if time.monotonic() >= deadline:
+            return oe._(33799) if adapter.get('carrier') is False else None
+        if monitor.waitForAbort(1) or not stale_cancel and dialog.iscanceled():
+            return None
+        try:
+            state = request('status')
+        except (OSError, ValueError) as error:
+            log.log('Ethernet link check poll failed: %s' % error, log.DEBUG)
+
+
+def progress(reader=None, control=False):
+    """Follows the running job; control marks a clear, restore or manual save that can't be cancelled."""
     dialog = xbmcgui.DialogProgress()
     dialog.create(oe._(TITLE), oe._(33768 if reader else 33627))
+    # Kodi's screensaver swallows the first Back/Stop press, so keep it off while a test runs.
+    xbmc.executebuiltin('InhibitScreensaver(true)')
     monitor = xbmc.Monitor()
     cancelled = False
     closed = False
@@ -419,27 +496,47 @@ def progress(reader=None):
             except (OSError, ValueError) as error:
                 failures += 1
                 log.log('Ethernet status poll failed: %s' % error, log.WARNING)
+                # A clear, restore or manual save cannot be cancelled and may have finished.
+                control = control or state.get('phase') in CONTROL_PHASES
                 if failures > STATUS_RETRIES:
+                    if control:
+                        raise ValueError(oe._(33798))
                     try_cancel()
                     raise ValueError(oe._(33647))
-                if dialog.iscanceled() and not cancelled:
+                if dialog.iscanceled() and not cancelled and not control:
                     cancelled = try_cancel()
                 if monitor.waitForAbort(0.5):
-                    try_cancel()
+                    if not control:
+                        try_cancel()
                     return
                 continue
             if not state['busy']:
+                # The movie reader must not keep the share busy behind the result dialog.
+                if reader is not None:
+                    reader.stop(wait=READER_STOP_SECONDS)
+                message = share_result_message(state) if reader else result_message(state)
+                if 'adapter' in state and state.get('phase') in LINK_CHECK_PHASES and dialog.iscanceled():
+                    # Kodi keeps Cancel set; a fresh dialog lets a new press skip the link check.
+                    # Skin close animations would reopen the same window, so close it at once.
+                    dialog.close()
+                    xbmc.executebuiltin('Dialog.Close(progressdialog,true)', True)
+                    dialog = xbmcgui.DialogProgress()
+                    dialog.create(oe._(TITLE), oe._(33797))
+                warning = link_warning(state, dialog, monitor)
+                if warning:
+                    message += '\n' + warning
                 dialog.close()
                 closed = True
-                message = share_result_message(state) if reader else result_message(state)
+                if monitor.abortRequested():
+                    return
                 xbmcgui.Dialog().ok(oe._(TITLE), message)
                 return
             if reader is not None:
                 try:
                     request('traffic', bytes=reader.total)
-                except ValueError as error:
+                except (OSError, ValueError) as error:
                     log.log('Share traffic report skipped: %s' % error, log.DEBUG)
-            can_cancel = state['phase'] not in ('clearing', 'restoring', 'manual_saving')
+            can_cancel = not control and state['phase'] not in CONTROL_PHASES
             if dialog.iscanceled() and not cancelled and can_cancel:
                 cancelled = try_cancel()
             if reader is not None:
@@ -451,8 +548,12 @@ def progress(reader=None):
                 if can_cancel:
                     try_cancel()
                 return
-        try_cancel()
+        if not control and state.get('phase') not in CONTROL_PHASES:
+            try_cancel()
     finally:
+        if reader is not None:
+            reader.stop()
+        xbmc.executebuiltin('InhibitScreensaver(false)')
         if not closed:
             dialog.close()
 
@@ -541,11 +642,14 @@ def largest_video(root, deadline, stop=None):
 def choose_file(stop=None):
     """Pick a test file: recent network file of 1 GB or more, else the largest video in its source."""
     recent = recent_share_files()
+    deadline = time.monotonic() + SEARCH_LIMITS['seconds']
     for path in recent:
-        if stop is not None and stop():
-            return None
+        if stop is not None and stop() or time.monotonic() > deadline:
+            break
         if xbmcvfs.exists(path) and file_size(path) >= MIN_AUTO_BYTES:
             return path
+    if stop is not None and stop():
+        return None
     sources = network_sources()
     owners = [root for path in recent for root in sources if path.startswith(root)]
     deadline = time.monotonic() + SEARCH_LIMITS['seconds']
@@ -567,6 +671,39 @@ def share_address(path):
         return socket.getaddrinfo(host, None, socket.AF_INET, socket.SOCK_STREAM)[0][4][0]
     except (OSError, IndexError):
         return None
+
+
+def background(work, cancelled):
+    """Runs a slow network lookup in a worker so Cancel still works; returns (finished, result)."""
+    result = []
+
+    def run():
+        try:
+            result.append(work())
+        except Exception as error:
+            log.log('Fix Ethernet lookup failed: %s' % error, log.WARNING)
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    while worker.is_alive():
+        if cancelled():
+            return False, None
+        worker.join(0.25)
+    # Cancel pressed while the worker was finishing must still count.
+    if cancelled():
+        return False, None
+    return True, result[0] if result else None
+
+
+def latched(cancelled):
+    """Remembers a Cancel press so every later check sees it."""
+    seen = []
+
+    def check():
+        if not seen and cancelled():
+            seen.append(True)
+        return bool(seen)
+    return check
 
 
 class ShareReader(threading.Thread):
@@ -591,7 +728,8 @@ class ShareReader(threading.Thread):
                 # file is enough to start; trying timings is what makes the reads flow.
                 if handle.size() > 0:
                     self.accessible.set()
-                while not self.stopping.is_set() and self.total < READ_LIMIT_BYTES:
+                while (not self.stopping.is_set() and self.total < READ_LIMIT_BYTES and
+                       time.monotonic() - started < READ_LIMIT_SECONDS):
                     data = handle.readBytes(READ_CHUNK)
                     if not data:
                         break
@@ -614,8 +752,17 @@ class ShareReader(threading.Thread):
                 return None
         return self.accessible.is_set()
 
-    def stop(self):
+    def stop(self, wait=0):
+        """Stops reading; with wait, gives an active read a bounded time to end and close."""
         self.stopping.set()
+        if not wait or not self.is_alive():
+            return
+        deadline = time.monotonic() + wait
+        monitor = xbmc.Monitor()
+        while self.is_alive() and time.monotonic() < deadline and not monitor.abortRequested():
+            self.join(0.1)
+        if self.is_alive():
+            log.log('Share read still active for %s after %ss' % (masked(self.path), wait), log.WARNING)
 
 
 def pause_playback():
@@ -647,12 +794,15 @@ def open_dialog():
             break
         searching = xbmcgui.DialogProgress()
         searching.create(oe._(TITLE), oe._(33768))
+        stop = threading.Event()
         try:
-            path = choose_file(searching.iscanceled)
-            if searching.iscanceled():
-                return
+            finished, path = background(lambda: choose_file(stop.is_set), searching.iscanceled)
+            finished = finished and not searching.iscanceled()
         finally:
+            stop.set()
             searching.close()
+        if not finished:
+            return
         if path is None:
             path = dialog.browse(1, oe._(33765), 'video')
             if not path:
@@ -666,21 +816,29 @@ def open_dialog():
         reader.start()
         opening = xbmcgui.DialogProgress()
         opening.create(oe._(TITLE), oe._(33768))
+        cancelled = latched(opening.iscanceled)
+        address = None
         try:
-            ready = reader.ready(cancelled=opening.iscanceled)
+            ready = reader.ready(cancelled=cancelled)
+            if ready and not cancelled():
+                # NetBIOS-only names may not resolve; the service then skips its route check.
+                finished, address = background(lambda: share_address(path), cancelled)
+            if ready and (not finished or cancelled()):
+                ready = None
         finally:
             opening.close()
         if ready is None:
             return
         if not ready:
+            reader.stop(wait=READER_STOP_SECONDS)
             dialog.ok(oe._(TITLE), oe._(33766))
             return
-        address = share_address(path)
-        options = {'address': address} if address else {}
-        request('start', backend='share', **options)
+        send('start', backend='share', address=address)
         progress(reader=reader)
     except (OSError, ValueError, KeyError, TypeError) as error:
         log.log('Fix Ethernet failed: %s' % error, log.ERROR)
+        if reader is not None:
+            reader.stop(wait=READER_STOP_SECONDS)
         xbmcgui.Dialog().ok(oe._(TITLE), str(error))
     finally:
         if reader is not None:
@@ -693,9 +851,13 @@ class CorruptionWatch:
     def __init__(self):
         self.last = None
         self.pending = False
+        self.snoozed_until = None
 
     def enabled(self):
         return oe.read_setting('ethernet', 'calibration_prompt') != 'never'
+
+    def snoozed(self):
+        return self.snoozed_until is not None and time.monotonic() < self.snoozed_until
 
     def poll(self):
         try:
@@ -707,7 +869,7 @@ class CorruptionWatch:
             self.last = None
             return
         state = status.get('health', {}).get('state')
-        if state == 'corruption' and self.last != 'corruption' and self.enabled():
+        if state == 'corruption' and self.last != 'corruption' and self.enabled() and not self.snoozed():
             self.pending = True
             if xbmc.Player().isPlaying():
                 ui_tools.notification(oe._(33779))
@@ -721,7 +883,12 @@ class CorruptionWatch:
             if choice == 2:
                 oe.write_setting('ethernet', 'calibration_prompt', 'never')
             elif choice == 1:
-                open_dialog()
+                # Same lock as opening Settings; a failed or cancelled PIN does nothing.
+                if oe.pin_unlocked():
+                    open_dialog()
+            else:
+                # "Not now": don't ask again while health flaps; a restart asks again.
+                self.snoozed_until = time.monotonic() + PROMPT_SNOOZE_SECONDS
 
 
 def watch(monitor, interval=30):
@@ -733,15 +900,24 @@ def watch(monitor, interval=30):
 @log.log_function()
 def open_manual_dialog():
     try:
-        status = request('status')
-        if status['busy']:
-            progress()
-            return
-        if not status['supported']:
-            xbmcgui.Dialog().ok(oe._(TITLE), oe._(33626))
-            return
-        current = (status.get('timing') or {}).get('index', (status.get('profile') or {}).get('index'))
-        default = str(current) if type(current) is int and 0 <= current <= 31 else ''
+        default = ''
+        try:
+            status = request('status')
+        except (FileNotFoundError, ConnectionRefusedError):
+            raise
+        except (OSError, ValueError) as error:
+            # Recovery path: without status there is no default, but saving must stay possible.
+            log.log('Ethernet status for manual timing unavailable: %s' % error, log.WARNING)
+            status = None
+        if status is not None:
+            if status['busy']:
+                progress()
+                return
+            if not status['supported']:
+                xbmcgui.Dialog().ok(oe._(TITLE), oe._(33626))
+                return
+            current = (status.get('timing') or {}).get('index', (status.get('profile') or {}).get('index'))
+            default = str(current) if type(current) is int and 0 <= current <= 31 else ''
         text = prompt(33688, 0, default, minimum=0, maximum=31)
         if text is None:
             return
@@ -750,8 +926,8 @@ def open_manual_dialog():
             raise ValueError(oe._(33693))
         if not xbmcgui.Dialog().yesno(oe._(33686), oe._(33687)):
             return
-        request('manual', index=index, consent=True)
-        progress()
+        send('manual', index=index, consent=True)
+        progress(control=True)
     except (OSError, ValueError, KeyError, TypeError) as error:
         log.log('Manual Ethernet timing failed: %s' % error, log.ERROR)
         xbmcgui.Dialog().ok(oe._(TITLE), str(error))
@@ -770,7 +946,7 @@ def iperf_test(dialog):
     if not dialog.yesno(oe._(TITLE), oe._(33643 if public else 33667)):
         return
     oe.write_setting('ethernet', 'iperf_server', address)
-    request('start', address=address, port=int(port), public=public, consent=public)
+    send('start', address=address, port=int(port), public=public, consent=public)
     progress()
 
 
@@ -778,8 +954,10 @@ def iperf_test(dialog):
 def open_menu():
     """Fix Ethernet list; every option returns here, only Back on the list itself exits."""
     dialog = xbmcgui.Dialog()
-    action = 0
+    last = None
+    shown_error = None
     while True:
+        entries = MENU
         try:
             status = request('status')
             if status['busy']:
@@ -788,24 +966,35 @@ def open_menu():
             if not status['supported']:
                 dialog.ok(oe._(TITLE), oe._(33626))
                 return
+            # Without a link no test can run, but going back to a known timing must stay possible.
+            if (status.get('adapter') or {}).get('carrier') is False:
+                entries = RECOVERY_MENU
+        except (FileNotFoundError, ConnectionRefusedError) as error:
+            log.log('Ethernet calibration service missing: %s' % error, log.ERROR)
+            dialog.ok(oe._(TITLE), oe._(33647))
+            return
         except (OSError, ValueError, KeyError, TypeError) as error:
             log.log('Ethernet calibration request failed: %s' % error, log.ERROR)
-            dialog.ok(oe._(TITLE), str(error))
+            if str(error) != shown_error:
+                shown_error = str(error)
+                dialog.ok(oe._(TITLE), shown_error)
+            entries = RECOVERY_MENU
+        keys = [key for label, key in entries]
+        picked = dialog.select(oe._(TITLE), [oe._(label) for label, key in entries],
+                               preselect=keys.index(last) if last in keys else 0)
+        if picked not in range(len(entries)):
             return
-        action = dialog.select(oe._(TITLE), [oe._(33793), oe._(33794), oe._(33637),
-                                             oe._(33638), oe._(33686)], preselect=action)
-        if action not in range(5):
-            return
+        choice = last = keys[picked]
         try:
-            if action == 0:
+            if choice == 'share':
                 open_dialog()
-            elif action == 1:
+            elif choice == 'iperf':
                 iperf_test(dialog)
-            elif action in (2, 3):
+            elif choice in ('restore', 'clear'):
                 if dialog.yesno(oe._(TITLE), oe._(33639)):
-                    request('restore' if action == 2 else 'clear')
-                    progress()
-            elif action == 4:
+                    send(choice)
+                    progress(control=True)
+            elif choice == 'manual':
                 open_manual_dialog()
         except (OSError, ValueError, KeyError, TypeError) as error:
             log.log('Ethernet calibration request failed: %s' % error, log.ERROR)

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 
 import ast
+import itertools
+import json
 from contextlib import closing
 import importlib.util
 from pathlib import Path
@@ -9,6 +11,7 @@ import sqlite3
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 import xml.etree.ElementTree as ET
@@ -25,7 +28,7 @@ formats = {**dict.fromkeys((33689, 33692, 33711, 33712, 33724), ' %s'),
 formats.update(dict.fromkeys((33733, 33734, 33737, 33740, 33741, 33743, 33744,
                              33745, 33746, 33747), ' %s'))
 formats.update({33735: ' %s %s', 33736: ' %s %s', 33755: ' %s %s', 33767: ' %s %s'})
-formats.update(dict.fromkeys((33770, 33771, 33782), ' %s'))
+formats.update(dict.fromkeys((33770, 33771, 33782, 33796), ' %s'))
 oe = types.SimpleNamespace(_=lambda number: str(number) + formats.get(number, ''), __cwd__='addon-path')
 log = types.SimpleNamespace(log=mock.Mock(), DEBUG=0, INFO=1, WARNING=2, ERROR=3,
                             log_function=lambda: lambda function: function)
@@ -37,6 +40,7 @@ vfs = types.ModuleType('xbmcvfs')
 with mock.patch.dict(sys.modules, {'oe': oe, 'log': log, 'ui_tools': tools, 'xbmcvfs': vfs}):
     spec.loader.exec_module(client)
 NumericEntry = client.NumericEntry
+REAL_REQUEST = client.request
 
 
 class EthernetDialogTests(unittest.TestCase):
@@ -84,6 +88,7 @@ class EthernetDialogTests(unittest.TestCase):
         mock.patch.object(client.xbmcgui, 'Dialog', return_value=self.dialog).start()
         mock.patch.object(client.xbmcgui, 'INPUT_IPADDRESS', 1, create=True).start()
         mock.patch.object(client.xbmcgui, 'INPUT_NUMERIC', 2, create=True).start()
+        mock.patch.object(client.xbmc, 'executebuiltin', create=True).start()
         self.request = mock.patch.object(client, 'request', return_value=self.status).start()
         self.settings = {}
         mock.patch.object(client.oe, 'read_setting', create=True,
@@ -240,7 +245,7 @@ class EthernetDialogTests(unittest.TestCase):
         self.menu(2)
         client.open_menu()
         self.request.assert_any_call('restore')
-        self.progress.assert_called_once_with()
+        self.progress.assert_called_once_with(control=True)
         self.assertEqual(self.dialog.select.call_count, 2)
         self.request.side_effect = [self.status, OSError('boom'), self.status]
         self.menu(3)
@@ -874,6 +879,111 @@ class EthernetDialogTests(unittest.TestCase):
         self.progress.assert_not_called()
 
 
+    def test_supported_adapter_without_link_keeps_factory_recovery(self):
+        # Daemon reply for a rejected saved timing on an admin-down interface.
+        self.status.update(
+            health={'state': 'link_down'},
+            timing={'factory': True, 'index': 0, 'state': 'failed'},
+            application_error='The Ethernet chip adds its own receive delay, so saved timing 30 '
+                              'was not used; the factory timing is active',
+            adapter={'name': 'eth0', 'identity': 'id', 'gigabit_full': False, 'carrier': False,
+                     'speed_mbps': None})
+        self.assertIn('[COLOR red]33655', client.row_values(self.status)['CalibrationHealth'])
+        self.dialog.yesno.return_value = True
+        self.menu(1)
+        client.open_menu()
+        self.assertEqual(self.dialog.select.call_args_list[0],
+                         mock.call('33620', ['33637', '33638', '33686'], preselect=0))
+        self.request.assert_any_call('clear')
+        self.progress.assert_called_once_with(control=True)
+        self.dialog.ok.assert_not_called()
+
+    def test_status_failure_still_offers_recovery_and_reports_once(self):
+        def reply(action, **kwargs):
+            if action == 'status':
+                raise ValueError('carrier read failed')
+            return {}
+        self.request.side_effect = reply
+        self.dialog.yesno.return_value = True
+        self.menu(1)
+        client.open_menu()
+        self.dialog.ok.assert_called_once_with('33620', 'carrier read failed')
+        self.assertEqual(self.dialog.select.call_args_list[0].args[1], ['33637', '33638', '33686'])
+        self.request.assert_any_call('clear')
+        self.assertEqual(self.dialog.select.call_count, 2)
+
+    def test_missing_service_exits_and_hides_rows_quietly(self):
+        self.request.side_effect = FileNotFoundError('no socket')
+        client.open_menu()
+        self.dialog.select.assert_not_called()
+        log.log.reset_mock()
+        self.assertFalse(client.rows_status()[2])
+        self.assertEqual(log.log.call_args.args[1], log.DEBUG)
+        self.request.side_effect = None
+        self.assertTrue(client.rows_status()[2])
+        self.status['supported'] = False
+        self.assertFalse(client.rows_status()[2])
+
+    def test_refresh_ignores_windows_without_calibration_rows(self):
+        client.refresh_rows(types.SimpleNamespace(visible=True))
+        self.request.assert_not_called()
+
+    def test_lan_recalibration_of_the_same_timing_does_not_claim_a_save(self):
+        self.assertEqual(client.result_message({'phase': 'complete', 'changed': False}), '33795')
+        self.assertEqual(client.result_message({'phase': 'complete', 'changed': True}), '33646')
+
+    def test_new_strings_are_translated_and_describe_in_place_switching(self):
+        def read(name):
+            text = (Path(__file__).resolve().parents[1] / 'language' / name /
+                    'strings.po').read_text(encoding='utf-8')
+            return {int(number): (msgid, msgstr) for number, msgid, msgstr in
+                    re.findall(r'msgctxt "#(\d+)"\nmsgid "(.*)"\nmsgstr "(.*)"', text)}
+        english, german = read('resource.language.en_gb'), read('resource.language.de_de')
+        new = [number for number in english if 33620 <= number <= 33799]
+        self.assertGreaterEqual(len(new), 147)
+        for number in new:
+            self.assertEqual(german[number][0], english[number][0], number)
+            self.assertTrue(german[number][1], number)
+        self.assertIn('25 minutes', english[33761][0])
+        for number in (33639, 33643, 33667, 33723, 33764):
+            self.assertNotIn('disconnect', english[number][0], number)
+        self.assertNotIn('many times', english[33764][0])
+
+
+    def test_manual_timing_stays_available_when_status_fails(self):
+        def reply(action, **kwargs):
+            if action == 'status':
+                raise ValueError('carrier read failed')
+            return {}
+        self.request.side_effect = reply
+        self.answers(['5'])
+        self.dialog.yesno.return_value = True
+        self.menu(2)
+        client.open_menu()
+        self.request.assert_any_call('manual', index=5, consent=True)
+        self.progress.assert_called_once_with(control=True)
+        self.assertEqual(self.numeric.call_args.kwargs['default'], '')
+
+    def test_menu_preselects_the_last_choice_when_the_menu_changes(self):
+        statuses = [dict(self.status, adapter={'carrier': True}),
+                    dict(self.status, adapter={'carrier': False})]
+        self.request.side_effect = lambda action, **kwargs: statuses.pop(0)
+        self.dialog.yesno.return_value = False
+        self.menu(3)
+        client.open_menu()
+        self.assertEqual(self.dialog.select.call_args_list[1],
+                         mock.call('33620', ['33637', '33638', '33686'], preselect=1))
+
+    def test_stale_service_socket_exits_menu_and_keeps_rows_quiet(self):
+        self.request.side_effect = ConnectionRefusedError('refused')
+        client.open_menu()
+        self.dialog.ok.assert_called_once_with('33620', '33647')
+        self.dialog.select.assert_not_called()
+        log.log.reset_mock()
+        self.assertTrue(client.rows_status()[2])
+        self.assertEqual(log.log.call_args.args[1], log.DEBUG)
+
+
 class Stat:
     sizes = {}
 
@@ -904,6 +1014,7 @@ class FixEthernetTests(unittest.TestCase):
         mock.patch.object(client.xbmcgui, 'Dialog', return_value=self.dialog).start()
         mock.patch.object(client.xbmcgui, 'DialogProgress', create=True).start()
         client.xbmcgui.DialogProgress.return_value.iscanceled.return_value = False
+        self.builtin = mock.patch.object(client.xbmc, 'executebuiltin', create=True).start()
         self.status = {'supported': True, 'busy': False}
         self.request = mock.patch.object(client, 'request', return_value=self.status).start()
         self.progress_patcher = mock.patch.object(client, 'progress')
@@ -1003,7 +1114,7 @@ class FixEthernetTests(unittest.TestCase):
                 if message:
                     self.dialog.ok.assert_called_once_with('33620', message)
         self.assertEqual(self.start_calls(), [])
-        reader.stop.assert_called_once()
+        reader.stop.assert_called()
 
     def test_share_reader_reopens_after_errors_and_only_reads(self):
         reader = client.ShareReader('smb://nas/a.mkv')
@@ -1065,7 +1176,7 @@ class FixEthernetTests(unittest.TestCase):
 
     def test_progress_reports_bytes_and_shows_one_line_result(self):
         self.progress_patcher.stop()
-        reader = types.SimpleNamespace(total=123)
+        reader = types.SimpleNamespace(total=123, stop=mock.Mock())
         busy = {'busy': True, 'phase': 'share_scanning', 'candidate': 6, 'candidate_number': 3,
                 'candidate_total': 12}
         done = {'busy': False, 'phase': 'complete', 'changed': True, 'receive_bps': 941_200_000}
@@ -1109,6 +1220,31 @@ class FixEthernetTests(unittest.TestCase):
         self.assertEqual(actions.count('status'), client.STATUS_RETRIES + 1)
         self.assertEqual(actions[-1], 'cancel')
         client.xbmcgui.DialogProgress.return_value.close.assert_called()
+
+    def test_progress_keeps_the_screensaver_off_so_back_reaches_stop(self):
+        busy = {'busy': True, 'phase': 'verifying_receive'}
+        done = {'busy': False, 'phase': 'cancelled', 'changed': False}
+        self.request.side_effect = [busy, {'accepted': True}, done]
+        self.run_progress(cancel_after=0)
+        self.assertEqual([call.args[0] for call in self.request.call_args_list],
+                         ['status', 'cancel', 'status'])
+        self.assertEqual(self.builtin.call_args_list, [mock.call('InhibitScreensaver(true)'),
+                                                       mock.call('InhibitScreensaver(false)')])
+
+    def test_progress_keeps_going_when_a_share_traffic_report_is_missed(self):
+        self.progress_patcher.stop()
+        reader = types.SimpleNamespace(total=5, stop=mock.Mock())
+        busy = {'busy': True, 'phase': 'share_scanning'}
+        done = {'busy': False, 'phase': 'cancelled', 'changed': False}
+        self.request.side_effect = [busy, OSError('timeout'), {'accepted': True}, done]
+        client.xbmcgui.DialogProgress.return_value.iscanceled.return_value = True
+        with mock.patch.object(client.xbmc, 'Monitor', create=True) as monitor:
+            monitor.return_value.abortRequested.return_value = False
+            monitor.return_value.waitForAbort.return_value = False
+            client.progress(reader=reader)
+        self.assertEqual([call.args[0] for call in self.request.call_args_list],
+                         ['status', 'traffic', 'cancel', 'status'])
+        self.dialog.ok.assert_called_once()
 
     def test_share_open_wait_can_be_cancelled_without_starting(self):
         reader = client.ShareReader('smb://nas/a.mkv')
@@ -1156,6 +1292,7 @@ class FixEthernetTests(unittest.TestCase):
         mock.patch.object(client.oe, 'write_setting', create=True,
                           side_effect=lambda module, name, value: settings.__setitem__(name, value)).start()
         playing = mock.patch.object(client.xbmc.Player, 'isPlaying', create=True).start()
+        mock.patch.object(client.oe, 'pin_unlocked', create=True, return_value=True).start()
         fix = mock.patch.object(client, 'open_dialog').start()
         notify = mock.patch.object(client.ui_tools, 'notification').start()
         watch = client.CorruptionWatch()
@@ -1182,6 +1319,452 @@ class FixEthernetTests(unittest.TestCase):
             watch.poll()
         self.assertEqual(self.dialog.yesnocustom.call_count, 2)
         self.assertEqual(fix.call_count, 1)
+
+
+    def monitor(self):
+        monitor = mock.patch.object(client.xbmc, 'Monitor', create=True).start()
+        monitor.return_value.abortRequested.return_value = False
+        monitor.return_value.waitForAbort.return_value = False
+        return monitor
+
+    def test_reader_stops_before_every_terminal_dialog(self):
+        self.progress_patcher.stop()
+        self.monitor()
+        for done in ({'busy': False, 'phase': 'complete', 'changed': True, 'receive_bps': 9e8},
+                     {'busy': False, 'phase': 'failed', 'error': 'x'},
+                     {'busy': False, 'phase': 'cancelled', 'changed': False}):
+            with self.subTest(phase=done['phase']):
+                reader = types.SimpleNamespace(total=1, stop=mock.Mock())
+                stopped = []
+                self.dialog.ok.side_effect = lambda *args: stopped.append(reader.stop.called)
+                self.request.side_effect = [done]
+                client.progress(reader=reader)
+                self.assertEqual(stopped, [True])
+        reader = mock.Mock()
+        reader.ready.return_value = True
+        mock.patch.object(client, 'ShareReader', return_value=reader).start()
+        mock.patch.object(client, 'choose_file', return_value='smb://nas/a.mkv').start()
+        mock.patch.object(client, 'pause_playback').start()
+        mock.patch.object(client, 'share_address', return_value=None).start()
+        mock.patch.object(client, 'progress', side_effect=ValueError('lost')).start()
+        for ready in (True, False):
+            with self.subTest(ready=ready):
+                reader.reset_mock()
+                reader.ready.return_value = ready
+                stopped = []
+                self.dialog.ok.side_effect = lambda *args: stopped.append(reader.stop.called)
+                self.dialog.yesnocustom.side_effect = [1]
+                self.request.side_effect = None
+                client.open_dialog()
+                self.assertEqual(stopped, [True])
+
+    def test_reader_time_limit_applies_inside_the_read_loop(self):
+        reader = client.ShareReader('smb://nas/a.mkv')
+        calls = []
+
+        class File:
+            def __init__(self, path):
+                pass
+
+            @staticmethod
+            def size():
+                return 1
+
+            @staticmethod
+            def readBytes(size):
+                calls.append(size)
+                if len(calls) > 100:
+                    reader.stop()
+                    return b''
+                return b'x' * 10
+
+            def close(self):
+                pass
+
+        clock = itertools.count(0, client.READ_LIMIT_SECONDS / 3)
+        with mock.patch.object(client.xbmcvfs, 'File', File, create=True), \
+                mock.patch.object(client.time, 'monotonic', lambda: next(clock)):
+            reader.run()
+        self.assertEqual(reader.total, 10)
+
+    def test_slow_link_after_a_timing_change_is_reported(self):
+        self.progress_patcher.stop()
+        self.monitor()
+        adapter = lambda carrier, speed: {'carrier': carrier, 'speed_mbps': speed,
+                                          'gigabit_full': speed == 1000}
+        restored = {'busy': False, 'phase': 'restored', 'adapter': adapter(False, None)}
+        self.request.side_effect = [restored, dict(restored, adapter=adapter(True, 100))]
+        client.progress()
+        self.dialog.ok.assert_called_with('33620', '33661\n33796 100')
+        self.request.side_effect = [dict(restored, adapter=adapter(True, 1000))]
+        client.progress()
+        self.dialog.ok.assert_called_with('33620', '33661')
+        self.request.side_effect = [{'busy': False, 'phase': 'complete', 'adapter': adapter(True, 100)}]
+        client.progress()
+        self.dialog.ok.assert_called_with('33620', '33646')
+
+    def test_recent_file_checks_have_a_deadline(self):
+        mock.patch.object(client, 'recent_share_files',
+                          return_value=['smb://nas/a.mkv', 'smb://nas/b.mkv', 'smb://nas/c.mkv']).start()
+        mock.patch.object(client, 'network_sources', return_value=[]).start()
+        exists = mock.patch.object(client.xbmcvfs, 'exists', return_value=False, create=True).start()
+        clock = itertools.count(0, 10)
+        with mock.patch.object(client.time, 'monotonic', lambda: next(clock)):
+            self.assertIsNone(client.choose_file())
+        self.assertEqual(exists.call_count, 1)
+
+    def blocked(self, result=None, error=None, before=None):
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def wait(*args, **kwargs):
+            if before:
+                before()
+            release.wait(5)
+            if error:
+                raise error
+            return result
+        return wait
+
+    def test_file_search_and_address_lookup_can_be_cancelled(self):
+        mock.patch.object(client, 'pause_playback').start()
+        progress = client.xbmcgui.DialogProgress.return_value
+        progress.iscanceled.return_value = True
+        mock.patch.object(client, 'choose_file', side_effect=self.blocked('smb://nas/a.mkv')).start()
+        self.dialog.yesnocustom.side_effect = [1]
+        started = time.monotonic()
+        client.open_dialog()
+        self.assertLess(time.monotonic() - started, 2)
+        self.dialog.browse.assert_not_called()
+        cancel = {'on': False}
+        progress.iscanceled.side_effect = lambda: cancel['on']
+        client.choose_file.side_effect = None
+        client.choose_file.return_value = 'smb://NAS/a.mkv'
+        reader = mock.Mock()
+        reader.ready.return_value = True
+        mock.patch.object(client, 'ShareReader', return_value=reader).start()
+        mock.patch.object(client.socket, 'getaddrinfo', side_effect=self.blocked(
+            error=OSError('no NetBIOS'), before=lambda: cancel.update(on=True))).start()
+        self.dialog.yesnocustom.side_effect = [1]
+        started = time.monotonic()
+        client.open_dialog()
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(self.start_calls(), [])
+        reader.stop.assert_called()
+
+    def test_cancel_while_opening_prevents_the_start(self):
+        cancel = {'on': False}
+        client.xbmcgui.DialogProgress.return_value.iscanceled.side_effect = lambda: cancel['on']
+        reader = mock.Mock()
+        reader.ready.return_value = True
+        mock.patch.object(client, 'ShareReader', return_value=reader).start()
+        mock.patch.object(client, 'choose_file', return_value='smb://nas/a.mkv').start()
+        mock.patch.object(client, 'pause_playback').start()
+        mock.patch.object(client, 'share_address',
+                          side_effect=lambda path: cancel.update(on=True) or '192.168.2.2').start()
+        self.dialog.yesnocustom.side_effect = [1]
+        client.open_dialog()
+        self.assertEqual(self.start_calls(), [])
+        self.progress.assert_not_called()
+
+    def test_unresolvable_share_name_starts_without_route_check(self):
+        mock.patch.object(client, 'ShareReader').start().return_value.ready.return_value = True
+        mock.patch.object(client, 'choose_file', return_value='smb://MEDIA-PC/films/a.mkv').start()
+        mock.patch.object(client, 'pause_playback').start()
+        mock.patch.object(client.socket, 'getaddrinfo', side_effect=client.socket.gaierror('NetBIOS')).start()
+        self.dialog.yesnocustom.side_effect = [1]
+        client.open_dialog()
+        self.assertEqual(self.start_calls(), [mock.call('start', backend='share', address=None)])
+        self.progress.assert_called_once()
+
+    def test_lost_start_reply_is_an_unknown_outcome(self):
+        self.request.side_effect = [client.socket.timeout('timed out'), {'busy': True}]
+        client.send('start', backend='share')
+        self.request.side_effect = [client.socket.timeout('timed out'), {'busy': False}]
+        with self.assertRaisesRegex(ValueError, '33798'):
+            client.send('start', backend='share')
+        self.request.side_effect = [OSError('refused')]
+        with self.assertRaisesRegex(OSError, 'refused'):
+            client.send('start', backend='share')
+
+    def watcher(self, pin=True):
+        mock.patch.object(client.oe, 'read_setting', create=True, return_value=None).start()
+        mock.patch.object(client.oe, 'pin_unlocked', create=True, return_value=pin).start()
+        mock.patch.object(client.xbmc.Player, 'isPlaying', create=True, return_value=False).start()
+        return client.CorruptionWatch(), mock.patch.object(client, 'open_dialog').start()
+
+    def flap(self, watch):
+        for state in ('healthy', 'corruption'):
+            self.request.return_value = {'supported': True, 'busy': False, 'health': {'state': state}}
+            watch.poll()
+
+    def test_fix_now_from_the_error_prompt_needs_the_settings_pin(self):
+        watch, fix = self.watcher(pin=False)
+        self.dialog.yesnocustom.return_value = 1
+        self.flap(watch)
+        client.oe.pin_unlocked.assert_called_once_with()
+        fix.assert_not_called()
+        client.oe.pin_unlocked.return_value = True
+        self.flap(watch)
+        fix.assert_called_once_with()
+
+    def test_not_now_is_not_asked_again_while_health_flaps(self):
+        watch, fix = self.watcher()
+        self.dialog.yesnocustom.return_value = 0
+        for _ in range(3):
+            self.flap(watch)
+        self.assertEqual(self.dialog.yesnocustom.call_count, 1)
+        watch.snoozed_until = time.monotonic() - 1
+        self.flap(watch)
+        self.assertEqual(self.dialog.yesnocustom.call_count, 2)
+        fix.assert_not_called()
+
+
+    def test_cancel_while_the_search_finishes_is_not_lost(self):
+        mock.patch.object(client, 'pause_playback').start()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        searching, opening = mock.Mock(), mock.Mock()
+        opening.iscanceled.return_value = False
+        presses = iter([False])
+        searching.iscanceled.side_effect = lambda: release.set() or next(presses, True)
+        client.xbmcgui.DialogProgress.side_effect = [searching, opening]
+        mock.patch.object(client, 'choose_file',
+                          side_effect=lambda stop: release.wait(5) and 'smb://nas/a.mkv').start()
+        reader = mock.patch.object(client, 'ShareReader').start()
+        mock.patch.object(client, 'share_address', return_value=None).start()
+        self.dialog.yesnocustom.side_effect = [1]
+        client.open_dialog()
+        reader.assert_not_called()
+        self.assertEqual(self.start_calls(), [])
+
+    def gated_reader(self):
+        gate = threading.Event()
+        self.addCleanup(gate.set)
+        reads = []
+
+        class File:
+            def __init__(self, path):
+                pass
+
+            @staticmethod
+            def size():
+                return 1
+
+            @staticmethod
+            def readBytes(size):
+                reads.append(size)
+                if len(reads) == 1:
+                    return b'x'
+                gate.wait(10)
+                return b''
+
+            def close(self):
+                pass
+
+        mock.patch.object(client.xbmcvfs, 'File', File, create=True).start()
+        reader = client.ShareReader('smb://nas/a.mkv')
+        reader.start()
+        self.assertTrue(reader.accessible.wait(2))
+        while len(reads) < 2:
+            time.sleep(0.01)
+        return reader, gate
+
+    def test_result_dialog_waits_for_the_active_share_read(self):
+        self.progress_patcher.stop()
+        self.monitor()
+        done = {'busy': False, 'phase': 'complete', 'changed': True, 'receive_bps': 9e8}
+        reader, gate = self.gated_reader()
+        alive = []
+        self.dialog.ok.side_effect = lambda *args: alive.append(reader.is_alive())
+        threading.Timer(0.3, gate.set).start()
+        self.request.side_effect = [done]
+        client.progress(reader=reader)
+        self.assertEqual(alive, [False])
+        reader, gate = self.gated_reader()
+        alive.clear()
+        log.log.reset_mock()
+        mock.patch.object(client, 'READER_STOP_SECONDS', 0.3).start()
+        self.request.side_effect = [done]
+        started = time.monotonic()
+        client.progress(reader=reader)
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(alive, [True])
+        self.assertIn('still active', log.log.call_args_list[0].args[0])
+
+    def socket_replies(self, *replies):
+        queue, sent = list(replies), []
+
+        class Socket:
+            def __init__(self, *args):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def settimeout(self, seconds):
+                pass
+
+            def connect(self, path):
+                pass
+
+            def sendall(self, data):
+                sent.append(json.loads(data)['action'])
+
+            def recv(self, size):
+                reply = queue.pop(0)
+                if isinstance(reply, Exception):
+                    raise reply
+                return reply
+
+        mock.patch.object(client, 'request', REAL_REQUEST).start()
+        mock.patch.object(client.socket, 'socket', Socket).start()
+        return sent
+
+    def test_lost_reply_after_sending_asks_status_and_never_resends(self):
+        busy = b'{"version": 1, "ok": true, "busy": true}'
+        idle = b'{"version": 1, "ok": true, "busy": false}'
+        for lost in (ConnectionResetError('reset'), BrokenPipeError('pipe'), b'', b'{not json'):
+            with self.subTest(lost=lost):
+                sent = self.socket_replies(lost, busy)
+                client.send('start', backend='share')
+                self.assertEqual(sent, ['start', 'status'])
+                mock.patch.stopall()
+                sent = self.socket_replies(lost, idle)
+                with self.assertRaisesRegex(ValueError, '33798'):
+                    client.send('clear')
+                self.assertEqual(sent, ['clear', 'status'])
+                mock.patch.stopall()
+        sent = self.socket_replies(b'{"version": 1, "ok": false, "error": "busy"}')
+        with self.assertRaisesRegex(ValueError, '^busy$'):
+            client.send('restore')
+        self.assertEqual(sent, ['restore'])
+
+    def test_lost_status_during_a_control_action_is_an_unknown_outcome(self):
+        self.progress_patcher.stop()
+        self.monitor()
+        mock.patch.object(client, 'STATUS_RETRIES', 2).start()
+        client.xbmcgui.DialogProgress.return_value.iscanceled.return_value = True
+        for phase, message in (('clearing', '33798'), ('scanning', '33647')):
+            with self.subTest(phase=phase):
+                self.request.reset_mock()
+                replies = [{'busy': True, 'phase': phase}]
+
+                def reply(action, **kwargs):
+                    if action == 'status' and replies:
+                        return replies.pop()
+                    raise OSError('gone')
+                self.request.side_effect = reply
+                with self.assertRaisesRegex(ValueError, message):
+                    client.progress()
+                cancels = [call for call in self.request.call_args_list if call.args[0] == 'cancel']
+                self.assertEqual(bool(cancels), phase == 'scanning')
+
+    def test_link_check_reports_no_link_and_honours_cancel_and_exit(self):
+        self.progress_patcher.stop()
+        monitor = self.monitor().return_value
+        restored = {'busy': False, 'phase': 'restored',
+                    'adapter': {'carrier': False, 'gigabit_full': False, 'speed_mbps': None}}
+        with mock.patch.object(client, 'LINK_WAIT_SECONDS', 0):
+            self.request.side_effect = [restored]
+            client.progress()
+        self.dialog.ok.assert_called_with('33620', '33661\n33799')
+        progress = client.xbmcgui.DialogProgress.return_value
+        progress.iscanceled.side_effect = [False, False, False, True]
+        self.request.reset_mock()
+        self.request.side_effect = [restored, restored]
+        client.progress()
+        self.dialog.ok.assert_called_with('33620', '33661')
+        self.assertEqual(self.request.call_count, 2)
+        progress.iscanceled.side_effect = None
+        self.dialog.ok.reset_mock()
+        monitor.abortRequested.side_effect = [False, True]
+        monitor.waitForAbort.return_value = True
+        self.request.side_effect = [restored]
+        client.progress()
+        self.dialog.ok.assert_not_called()
+
+    def test_public_repair_checks_the_link_speed(self):
+        self.progress_patcher.stop()
+        self.monitor()
+        self.request.side_effect = [{'busy': False, 'phase': 'public_complete',
+                                     'adapter': {'carrier': True, 'gigabit_full': False,
+                                                 'speed_mbps': 100}}]
+        client.progress()
+        self.dialog.ok.assert_called_with('33620', '33682\n33796 100')
+
+
+    def test_accepted_control_action_without_any_status_is_an_unknown_outcome(self):
+        self.progress_patcher.stop()
+        self.monitor()
+        mock.patch.object(client, 'STATUS_RETRIES', 2).start()
+        mock.patch.object(client, 'NumericEntry').start().return_value.result = '5'
+        client.xbmcgui.DialogProgress.return_value.iscanceled.return_value = True
+        self.dialog.yesno.return_value = True
+
+        def reply(action, **kwargs):
+            if action in ('status', 'cancel'):
+                raise OSError('gone')
+            return {}
+        self.request.side_effect = reply
+        for name, run in (('manual', client.open_manual_dialog),
+                          ('clear', lambda: client.open_menu()),
+                          ('restore', lambda: client.open_menu())):
+            with self.subTest(action=name):
+                self.request.reset_mock()
+                self.dialog.ok.reset_mock()
+                picks = iter([{'clear': 1, 'restore': 0}.get(name, 0)])
+                self.dialog.select.side_effect = lambda *args, **kwargs: next(picks, -1)
+                run()
+                self.request.assert_any_call(name, **({'index': 5, 'consent': True}
+                                                      if name == 'manual' else {}))
+                self.assertNotIn('cancel', [call.args[0] for call in self.request.call_args_list])
+                self.assertIn('33798', [call.args[1] for call in self.dialog.ok.call_args_list])
+
+    def test_new_cancel_skips_the_link_check_after_a_cancelled_job(self):
+        self.progress_patcher.stop()
+        self.monitor()
+        job, check = mock.Mock(), mock.Mock()
+        job.iscanceled.return_value = True
+        check.iscanceled.side_effect = [False, False, True]
+        client.xbmcgui.DialogProgress.side_effect = [job, check]
+        cancelled = {'busy': False, 'phase': 'cancelled',
+                     'adapter': {'carrier': False, 'gigabit_full': False, 'speed_mbps': None}}
+        self.request.side_effect = [cancelled] * 3
+        client.progress()
+        self.assertEqual(self.request.call_count, 2)
+        self.dialog.ok.assert_called_once_with('33620', '33648')
+        job.close.assert_called()
+        check.close.assert_called()
+
+
+    def test_link_check_runs_fully_when_the_shared_dialog_stays_cancelled(self):
+        self.progress_patcher.stop()
+        self.monitor()
+        job, check = mock.Mock(), mock.Mock()
+        job.iscanceled.return_value = True
+        check.iscanceled.return_value = True
+        order = mock.Mock()
+        order.attach_mock(job.close, 'job_close')
+        order.attach_mock(self.builtin, 'builtin')
+        order.attach_mock(check.create, 'check_create')
+        client.xbmcgui.DialogProgress.side_effect = [job, check]
+        cancelled = {'busy': False, 'phase': 'cancelled',
+                     'adapter': {'carrier': False, 'gigabit_full': False, 'speed_mbps': None}}
+        self.request.side_effect = [cancelled] * 3
+        clock = itertools.count(0, client.LINK_WAIT_SECONDS / 2.5)
+        with mock.patch.object(client.time, 'monotonic', lambda: next(clock)):
+            client.progress()
+        # The old dialog closes, then is force-closed, before the link-check dialog opens.
+        calls = [c[0] for c in order.mock_calls if c[0] in ('job_close', 'check_create')
+                 or c == mock.call.builtin('Dialog.Close(progressdialog,true)', True)]
+        self.assertEqual(calls, ['job_close', 'builtin', 'check_create'])
+        # One job status, then link polls until the deadline instead of an instant skip.
+        self.assertEqual(self.request.call_count, 3)
+        self.dialog.ok.assert_called_once_with('33620', '33648\n33799')
 
 
 if __name__ == '__main__':

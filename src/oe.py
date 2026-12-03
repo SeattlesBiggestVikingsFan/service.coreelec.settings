@@ -758,41 +758,42 @@ def openReleaseNotes():
         dbg_log('oe::openChangeLog', 'ERROR: (' + repr(e) + ')')
 
 
+def pin_unlocked():
+    """Asks for the settings PIN when it is enabled; True when access is allowed."""
+    global PIN
+    if not PIN.isEnabled():
+        return True
+
+    if PIN.isDelayed():
+        timeleft = PIN.delayRemaining()
+        timeleft_mins, timeleft_secs = divmod(timeleft, 60)
+        timeleft_hours, timeleft_mins = divmod(timeleft_mins, 60)
+        xbmcDialog.ok(_(32237), _(32238) % (timeleft_mins, timeleft_secs))
+        return False
+
+    while PIN.attemptsRemaining() > 0:
+        lockcode = xbmcDialog.numeric(0, _(32233), bHiddenInput=True)
+        if lockcode == '':
+            break
+
+        if PIN.verify(lockcode):
+            PIN.success()
+            return True
+
+        PIN.fail()
+
+        if PIN.attemptsRemaining() > 0:
+            xbmcDialog.ok(_(32234), '%d %s' % (PIN.attemptsRemaining(), _(32235)))
+
+    if PIN.attemptsRemaining() <= 0:
+      xbmcDialog.ok(_(32234), _(32236))
+    return False
+
+
 def openConfigurationWindow():
-    global winOeMain, __cwd__, __oe__, dictModules, PIN
+    global winOeMain, __cwd__, __oe__, dictModules
     try:
-        match = True
-
-        if PIN.isEnabled():
-            match = False
-
-            if PIN.isDelayed():
-                timeleft = PIN.delayRemaining()
-                timeleft_mins, timeleft_secs = divmod(timeleft, 60)
-                timeleft_hours, timeleft_mins = divmod(timeleft_mins, 60)
-                xbmcDialog.ok(_(32237), _(32238) % (timeleft_mins, timeleft_secs))
-                return
-
-            while PIN.attemptsRemaining() > 0:
-                lockcode = xbmcDialog.numeric(0, _(32233), bHiddenInput=True)
-                if lockcode == '':
-                    break
-
-                if PIN.verify(lockcode):
-                    match = True
-                    PIN.success()
-                    break
-
-                PIN.fail()
-
-                if PIN.attemptsRemaining() > 0:
-                    xbmcDialog.ok(_(32234), '%d %s' % (PIN.attemptsRemaining(), _(32235)))
-
-            if not match and PIN.attemptsRemaining() <= 0:
-              xbmcDialog.ok(_(32234), _(32236))
-              return
-
-        if match == True:
+        if pin_unlocked():
             winOeMain = oeWindows.mainWindow('service-CoreELEC-Settings-mainWindow.xml', __cwd__, 'Default', oeMain=__oe__)
             winOeMain.doModal()
             for strModule in dictModules:

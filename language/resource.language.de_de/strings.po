@@ -1646,3 +1646,591 @@ msgstr "WLAN-Durchsatzeinstellung gespeichert.[CR]CoreELEC neu starten, damit si
 msgctxt "#33535"
 msgid "Could not save the Wi-Fi throughput setting."
 msgstr "Die WLAN-Durchsatzeinstellung konnte nicht gespeichert werden."
+
+msgctxt "#33620"
+msgid "Fix Ethernet"
+msgstr "Ethernet reparieren"
+
+msgctxt "#33621"
+msgid "No recent packet errors"
+msgstr "Keine aktuellen Paketfehler"
+
+msgctxt "#33622"
+msgid "CRC packet errors detected"
+msgstr "CRC-Paketfehler erkannt"
+
+msgctxt "#33623"
+msgid "Waiting for traffic"
+msgstr "Warte auf Datenverkehr"
+
+msgctxt "#33624"
+msgid "Not enough recent traffic"
+msgstr "Zu wenig aktueller Datenverkehr"
+
+msgctxt "#33625"
+msgid "No gigabit link"
+msgstr "Keine Gigabit-Verbindung"
+
+msgctxt "#33626"
+msgid "Calibration is not supported on this adapter."
+msgstr "Die Kalibrierung wird von diesem Adapter nicht unterstützt."
+
+msgctxt "#33627"
+msgid "Testing Ethernet"
+msgstr "Ethernet wird getestet"
+
+msgctxt "#33628"
+msgid "Not saved"
+msgstr "Nicht gespeichert"
+
+msgctxt "#33629"
+msgid "Applied"
+msgstr "Angewendet"
+
+msgctxt "#33630"
+msgid "Waiting to apply"
+msgstr "Wartet auf Anwendung"
+
+msgctxt "#33631"
+msgid "Inactive"
+msgstr "Inaktiv"
+
+msgctxt "#33632"
+msgid "Testing timing candidates"
+msgstr "Timing-Kandidaten werden getestet"
+
+msgctxt "#33633"
+msgid "Checking upload speed"
+msgstr "Upload-Geschwindigkeit wird geprüft"
+
+msgctxt "#33634"
+msgid "Checking download speed"
+msgstr "Download-Geschwindigkeit wird geprüft"
+
+msgctxt "#33635"
+msgid "Saving calibration"
+msgstr "Kalibrierung wird gespeichert"
+
+msgctxt "#33637"
+msgid "Use previous calibration"
+msgstr "Vorherige Kalibrierung verwenden"
+
+msgctxt "#33638"
+msgid "Use factory setting"
+msgstr "Werkseinstellung verwenden"
+
+msgctxt "#33639"
+msgid "Ethernet will reconnect for a moment.[CR]Pause playback and downloads first."
+msgstr "Ethernet verbindet sich kurz neu.[CR]Wiedergabe und Downloads vorher anhalten."
+
+msgctxt "#33643"
+msgid "This server is on the internet and will see your IP address.[CR]Test timings with it? Ethernet reconnects briefly at each timing."
+msgstr "Dieser Server ist im Internet und sieht Ihre IP-Adresse.[CR]Timings damit testen? Ethernet verbindet sich je Timing kurz neu."
+
+msgctxt "#33644"
+msgid "Server IP address"
+msgstr "IP-Adresse des Servers"
+
+msgctxt "#33645"
+msgid "Server port"
+msgstr "Server-Port"
+
+msgctxt "#33646"
+msgid "Calibration saved. It will be used at startup."
+msgstr "Kalibrierung gespeichert. Sie wird beim Start verwendet."
+
+msgctxt "#33647"
+msgid "Ethernet status unavailable"
+msgstr "Ethernet-Status nicht verfügbar"
+
+msgctxt "#33648"
+msgid "Test cancelled. Previous timing kept or restored; saved calibration unchanged."
+msgstr "Test abgebrochen. Vorheriges Timing beibehalten oder wiederhergestellt; gespeicherte Kalibrierung unverändert."
+
+msgctxt "#33649"
+msgid "Ethernet setting updated"
+msgstr "Ethernet-Einstellung aktualisiert"
+
+msgctxt "#33650"
+msgid "Limited range; extra checks passed"
+msgstr "Eingeschränkter Bereich; zusätzliche Prüfungen bestanden"
+
+msgctxt "#33651"
+msgid "Round %d of %d"
+msgstr "Runde %d von %d"
+
+msgctxt "#33652"
+msgid "Ethernet health"
+msgstr "Ethernet-Zustand"
+
+msgctxt "#33653"
+msgid "Saved calibration"
+msgstr "Gespeicherte Kalibrierung"
+
+msgctxt "#33654"
+msgid "Saved test evidence"
+msgstr "Gespeicherte Testergebnisse"
+
+msgctxt "#33655"
+msgid "Could not apply Ethernet setting"
+msgstr "Ethernet-Einstellung konnte nicht angewendet werden"
+
+msgctxt "#33656"
+msgid "Restoring factory setting"
+msgstr "Werkseinstellung wird wiederhergestellt"
+
+msgctxt "#33657"
+msgid "Factory setting restored. Ethernet may need a few seconds to reconnect."
+msgstr "Werkseinstellung wiederhergestellt. Ethernet braucht eventuell einige Sekunden, um sich neu zu verbinden."
+
+msgctxt "#33658"
+msgid "Restoring previous calibration"
+msgstr "Vorherige Kalibrierung wird wiederhergestellt"
+
+msgctxt "#33659"
+msgid "No saved test"
+msgstr "Kein gespeicherter Test"
+
+msgctxt "#33660"
+msgid "Trying another clean setting"
+msgstr "Eine andere fehlerfreie Einstellung wird versucht"
+
+msgctxt "#33661"
+msgid "Previous calibration restored."
+msgstr "Vorherige Kalibrierung wiederhergestellt."
+
+msgctxt "#33662"
+msgid "Reconnecting"
+msgstr "Verbindung wird wiederhergestellt"
+
+msgctxt "#33663"
+msgid "Checking the current timing"
+msgstr "Aktuelles Timing wird geprüft"
+
+msgctxt "#33664"
+msgid "Test passed. No packet errors were found; your current timing is unchanged and no new calibration was saved.[CR]Gigabit speed not measured."
+msgstr "Test bestanden. Keine Paketfehler gefunden; das aktuelle Timing ist unverändert und es wurde keine neue Kalibrierung gespeichert.[CR]Gigabit-Geschwindigkeit nicht gemessen."
+
+msgctxt "#33665"
+msgid "Packet errors detected. No calibration saved; previous timing kept. Try a wired LAN server for full calibration."
+msgstr "Paketfehler erkannt. Keine Kalibrierung gespeichert; vorheriges Timing beibehalten. Für eine vollständige Kalibrierung einen Server im kabelgebundenen LAN verwenden."
+
+msgctxt "#33666"
+msgid "Test could not complete. No calibration saved; previous timing kept. Check the connection and traffic source."
+msgstr "Test konnte nicht abgeschlossen werden. Keine Kalibrierung gespeichert; vorheriges Timing beibehalten. Verbindung und Datenquelle prüfen."
+
+msgctxt "#33667"
+msgid "Test timings with this iPerf3 server (up to 25 minutes).[CR]Ethernet reconnects briefly at each timing."
+msgstr "Timings mit diesem iPerf3-Server testen (bis zu 25 Minuten).[CR]Ethernet verbindet sich je Timing kurz neu."
+
+msgctxt "#33670"
+msgid "Previous"
+msgstr "Zurück"
+
+msgctxt "#33671"
+msgid "Next"
+msgstr "Weiter"
+
+msgctxt "#33672"
+msgid "Delete"
+msgstr "Löschen"
+
+msgctxt "#33673"
+msgid "Enter a valid server address or port."
+msgstr "Eine gültige Serveradresse oder einen gültigen Port eingeben."
+
+msgctxt "#33674"
+msgid "Resolving public server"
+msgstr "Öffentlicher Server wird aufgelöst"
+
+msgctxt "#33680"
+msgid "Public packet checks passed"
+msgstr "Öffentliche Paketprüfungen bestanden"
+
+msgctxt "#33681"
+msgid "Gigabit speed not measured"
+msgstr "Gigabit-Geschwindigkeit nicht gemessen"
+
+msgctxt "#33682"
+msgid "Calibration saved. The timing passed two packet checks and will be used at startup.[CR]Gigabit speed not measured."
+msgstr "Kalibrierung gespeichert. Das Timing hat zwei Paketprüfungen bestanden und wird beim Start verwendet.[CR]Gigabit-Geschwindigkeit nicht gemessen."
+
+msgctxt "#33683"
+msgid "Trying another Ethernet timing"
+msgstr "Ein anderes Ethernet-Timing wird versucht"
+
+msgctxt "#33684"
+msgid "Verifying the selected timing"
+msgstr "Ausgewähltes Timing wird überprüft"
+
+msgctxt "#33685"
+msgid "Reconnecting before trying another setting"
+msgstr "Neuverbindung vor dem nächsten Versuch"
+
+msgctxt "#33686"
+msgid "Set Ethernet timing manually"
+msgstr "Ethernet-Timing manuell festlegen"
+
+msgctxt "#33687"
+msgid "Save this timing for every startup?[CR]It isn't tested and may make Ethernet unusable."
+msgstr "Dieses Timing für jeden Start speichern?[CR]Es ist ungetestet und kann Ethernet unbrauchbar machen."
+
+msgctxt "#33688"
+msgid "Timing index (0-31)"
+msgstr "Timing-Index (0-31)"
+
+msgctxt "#33689"
+msgid "Index %d manually set - not verified"
+msgstr "Index %d manuell gesetzt - nicht überprüft"
+
+msgctxt "#33690"
+msgid "Manual timing has not been verified"
+msgstr "Manuelles Timing wurde nicht überprüft"
+
+msgctxt "#33691"
+msgid "Saving manual Ethernet timing"
+msgstr "Manuelles Ethernet-Timing wird gespeichert"
+
+msgctxt "#33692"
+msgid "Timing index %d saved manually. It will be applied at boot. It has not been verified for packet errors or gigabit speed."
+msgstr "Timing-Index %d manuell gespeichert. Er wird beim Start angewendet. Er wurde nicht auf Paketfehler oder Gigabit-Geschwindigkeit geprüft."
+
+msgctxt "#33693"
+msgid "Enter a timing index from 0 to 31"
+msgstr "Einen Timing-Index von 0 bis 31 eingeben"
+
+msgctxt "#33710"
+msgid "Current timing"
+msgstr "Aktuelles Timing"
+
+msgctxt "#33711"
+msgid "Index %d"
+msgstr "Index %d"
+
+msgctxt "#33712"
+msgid "Factory (index %d)"
+msgstr "Werkseinstellung (Index %d)"
+
+msgctxt "#33713"
+msgid "Applied"
+msgstr "Angewendet"
+
+msgctxt "#33714"
+msgid "Pending"
+msgstr "Ausstehend"
+
+msgctxt "#33715"
+msgid "Could not apply"
+msgstr "Konnte nicht angewendet werden"
+
+msgctxt "#33716"
+msgid "Temporary test setting"
+msgstr "Vorübergehende Testeinstellung"
+
+msgctxt "#33718"
+msgid "LAN speed verified"
+msgstr "LAN-Geschwindigkeit überprüft"
+
+msgctxt "#33721"
+msgid "Timing index %d - candidate %d of %d"
+msgstr "Timing-Index %d - Kandidat %d von %d"
+
+msgctxt "#33722"
+msgid "Elapsed: %d:%02d"
+msgstr "Vergangen: %d:%02d"
+
+msgctxt "#33723"
+msgid "Applying timing; the link renegotiates briefly"
+msgstr "Timing wird angewendet; die Verbindung wird kurz neu ausgehandelt"
+
+msgctxt "#33724"
+msgid "Waiting for Ethernet and its address (up to %d seconds remaining)"
+msgstr "Warte auf Ethernet und Adresse (noch bis zu %d Sekunden)"
+
+msgctxt "#33725"
+msgid "Connecting to the traffic source"
+msgstr "Verbindung zur Datenquelle wird hergestellt"
+
+msgctxt "#33726"
+msgid "Received %.1f / %.1f MB of application payload"
+msgstr "%.1f / %.1f MB Nutzdaten empfangen"
+
+msgctxt "#33727"
+msgid "Traffic: %d / %d seconds"
+msgstr "Datenverkehr: %d / %d Sekunden"
+
+msgctxt "#33728"
+msgid "Cancelling; restoring previous timing"
+msgstr "Wird abgebrochen; vorheriges Timing wird wiederhergestellt"
+
+msgctxt "#33729"
+msgid "Test could not complete. No calibration saved; previous timing kept or restored."
+msgstr "Test konnte nicht abgeschlossen werden. Keine Kalibrierung gespeichert; vorheriges Timing beibehalten oder wiederhergestellt."
+
+msgctxt "#33730"
+msgid "Calibration failed. Check the timing status before retrying."
+msgstr "Kalibrierung fehlgeschlagen. Vor einem neuen Versuch den Timing-Status prüfen."
+
+msgctxt "#33731"
+msgid "Packet errors detected. No calibration saved; previous timing kept or restored."
+msgstr "Paketfehler erkannt. Keine Kalibrierung gespeichert; vorheriges Timing beibehalten oder wiederhergestellt."
+
+msgctxt "#33732"
+msgid "Ethernet timing"
+msgstr "Ethernet-Timing"
+
+msgctxt "#33733"
+msgid "Index %d - Saved"
+msgstr "Index %d - Gespeichert"
+
+msgctxt "#33734"
+msgid "Factory - Index %d"
+msgstr "Werkseinstellung - Index %d"
+
+msgctxt "#33735"
+msgid "Index %d - Saved: %d"
+msgstr "Index %d - Gespeichert: %d"
+
+msgctxt "#33736"
+msgid "Factory - Index %d - Saved: %d"
+msgstr "Werkseinstellung - Index %d - Gespeichert: %d"
+
+msgctxt "#33737"
+msgid "Index %d - Temporary"
+msgstr "Index %d - Vorübergehend"
+
+msgctxt "#33738"
+msgid "Timing not yet applied"
+msgstr "Timing noch nicht angewendet"
+
+msgctxt "#33739"
+msgid "Timing could not be applied"
+msgstr "Timing konnte nicht angewendet werden"
+
+msgctxt "#33740"
+msgid "Index %d - Not saved"
+msgstr "Index %d - Nicht gespeichert"
+
+msgctxt "#33741"
+msgid "%s - Saved timing unavailable"
+msgstr "%s - Gespeichertes Timing nicht verfügbar"
+
+msgctxt "#33742"
+msgid "Operation in progress"
+msgstr "Vorgang läuft"
+
+msgctxt "#33743"
+msgid "Current timing: %s."
+msgstr "Aktuelles Timing: %s."
+
+msgctxt "#33744"
+msgid "Selected timing: %s. Not yet applied."
+msgstr "Ausgewähltes Timing: %s. Noch nicht angewendet."
+
+msgctxt "#33745"
+msgid "Selected timing: %s. Could not apply."
+msgstr "Ausgewähltes Timing: %s. Konnte nicht angewendet werden."
+
+msgctxt "#33746"
+msgid "Temporary timing: %s. It is not saved."
+msgstr "Vorübergehendes Timing: %s. Es ist nicht gespeichert."
+
+msgctxt "#33747"
+msgid "Saved timing: index %d."
+msgstr "Gespeichertes Timing: Index %d."
+
+msgctxt "#33748"
+msgid "No timing is saved for startup."
+msgstr "Für den Start ist kein Timing gespeichert."
+
+msgctxt "#33749"
+msgid "Saved timing is unavailable or could not be used."
+msgstr "Das gespeicherte Timing ist nicht verfügbar oder konnte nicht verwendet werden."
+
+msgctxt "#33750"
+msgid "The saved timing is in use."
+msgstr "Das gespeicherte Timing ist aktiv."
+
+msgctxt "#33751"
+msgid "The saved timing is not in use."
+msgstr "Das gespeicherte Timing ist nicht aktiv."
+
+msgctxt "#33752"
+msgid "The saved timing has not been applied."
+msgstr "Das gespeicherte Timing wurde noch nicht angewendet."
+
+msgctxt "#33753"
+msgid "Set manually. Not verified for packet errors or gigabit speed."
+msgstr "Manuell gesetzt. Nicht auf Paketfehler oder Gigabit-Geschwindigkeit geprüft."
+
+msgctxt "#33754"
+msgid "Saved wired-LAN verification passed."
+msgstr "Gespeicherte Prüfung im kabelgebundenen LAN bestanden."
+
+msgctxt "#33755"
+msgid "Saved wired-LAN verification passed. Upload: %d Mbps. Download: %d Mbps."
+msgstr "Gespeicherte Prüfung im kabelgebundenen LAN bestanden. Upload: %d Mbit/s. Download: %d Mbit/s."
+
+msgctxt "#33756"
+msgid "Saved public iPerf packet checks passed. Gigabit speed not measured."
+msgstr "Gespeicherte Paketprüfungen mit öffentlichem iPerf bestanden. Gigabit-Geschwindigkeit nicht gemessen."
+
+msgctxt "#33757"
+msgid "Saved experimental HTTPS packet checks passed. Gigabit speed not measured."
+msgstr "Gespeicherte experimentelle HTTPS-Paketprüfungen bestanden. Gigabit-Geschwindigkeit nicht gemessen."
+
+msgctxt "#33758"
+msgid "Saved results describe the earlier test, not current Ethernet health."
+msgstr "Gespeicherte Ergebnisse beschreiben den früheren Test, nicht den aktuellen Ethernet-Zustand."
+
+msgctxt "#33759"
+msgid "Timing details are unavailable during this operation."
+msgstr "Timing-Details sind während dieses Vorgangs nicht verfügbar."
+
+msgctxt "#33761"
+msgid "Find the best Ethernet timing for this box.[CR]Playback pauses for up to 25 minutes."
+msgstr "Das beste Ethernet-Timing für diese Box finden.[CR]Die Wiedergabe pausiert bis zu 25 Minuten."
+
+msgctxt "#33762"
+msgid "Start"
+msgstr "Starten"
+
+msgctxt "#33763"
+msgid "More info"
+msgstr "Mehr Infos"
+
+msgctxt "#33764"
+msgid "Fix Ethernet reads a large video from your network share (SMB or NFS) while it tries Ethernet timings, starting at 31, until it finds a reliable range. It uses the most recently played network video of 1 GB or more, otherwise the largest video in that source, otherwise it asks you to pick one. The file is only read, never changed.[CR][CR]Each timing is checked for packet (CRC) errors and speed. The best working timing is confirmed and saved for every startup. Each timing change makes Ethernet renegotiate the link for a moment. The test usually takes a few minutes and at most about 25. If it is stopped or fails, the previous timing is kept.[CR][CR]The share must be reached through the built-in Ethernet port."
+msgstr "„Ethernet reparieren“ liest ein großes Video von Ihrer Netzwerkfreigabe (SMB oder NFS), während es Ethernet-Timings ab 31 ausprobiert, bis es einen zuverlässigen Bereich findet. Verwendet wird das zuletzt abgespielte Netzwerkvideo ab 1 GB, sonst das größte Video in dieser Quelle, sonst werden Sie gebeten, eines auszuwählen. Die Datei wird nur gelesen, nie verändert.[CR][CR]Jedes Timing wird auf Paketfehler (CRC) und Geschwindigkeit geprüft. Das beste funktionierende Timing wird bestätigt und für jeden Start gespeichert. Bei jedem Timing-Wechsel handelt Ethernet die Verbindung kurz neu aus. Der Test dauert meist einige Minuten und höchstens etwa 25. Wird er abgebrochen oder schlägt er fehl, bleibt das vorherige Timing erhalten.[CR][CR]Die Freigabe muss über den integrierten Ethernet-Anschluss erreichbar sein."
+
+msgctxt "#33765"
+msgid "Pick a movie on your network share to test with"
+msgstr "Einen Film auf Ihrer Netzwerkfreigabe für den Test auswählen"
+
+msgctxt "#33766"
+msgid "Couldn't read from the share. Nothing changed."
+msgstr "Die Freigabe konnte nicht gelesen werden. Nichts wurde geändert."
+
+msgctxt "#33767"
+msgid "Testing timing %d of %d..."
+msgstr "Timing %d von %d wird getestet..."
+
+msgctxt "#33768"
+msgid "Checking the network share..."
+msgstr "Netzwerkfreigabe wird geprüft..."
+
+msgctxt "#33769"
+msgid "Confirming the best timing..."
+msgstr "Bestes Timing wird bestätigt..."
+
+msgctxt "#33770"
+msgid "About %d minutes left"
+msgstr "Noch etwa %d Minuten"
+
+msgctxt "#33771"
+msgid "Ethernet fixed. Speed: %d Mbit/s, no errors."
+msgstr "Ethernet repariert. Geschwindigkeit: %d Mbit/s, keine Fehler."
+
+msgctxt "#33772"
+msgid "No timing worked. Check the cable or try another switch port. Nothing changed."
+msgstr "Kein Timing hat funktioniert. Kabel prüfen oder einen anderen Switch-Port versuchen. Nichts wurde geändert."
+
+msgctxt "#33773"
+msgid "The share stopped sending data. Nothing changed."
+msgstr "Die Freigabe sendet keine Daten mehr. Nichts wurde geändert."
+
+msgctxt "#33774"
+msgid "The share is too slow to test with (needs 200 Mbit/s). Nothing changed."
+msgstr "Die Freigabe ist für den Test zu langsam (benötigt 200 Mbit/s). Nichts wurde geändert."
+
+msgctxt "#33775"
+msgid "The share isn't on the built-in Ethernet port. Nothing changed."
+msgstr "Die Freigabe ist nicht über den integrierten Ethernet-Anschluss erreichbar. Nichts wurde geändert."
+
+msgctxt "#33776"
+msgid "Ethernet already works well. Nothing changed."
+msgstr "Ethernet funktioniert bereits gut. Nichts wurde geändert."
+
+msgctxt "#33777"
+msgid "Stopped. Your previous setting is kept."
+msgstr "Gestoppt. Ihre vorherige Einstellung bleibt erhalten."
+
+msgctxt "#33778"
+msgid "Couldn't reach the share. Nothing changed."
+msgstr "Die Freigabe war nicht erreichbar. Nichts wurde geändert."
+
+msgctxt "#33779"
+msgid "Ethernet errors detected. You can fix this in Settings."
+msgstr "Ethernet-Fehler erkannt. Sie können das in den Einstellungen beheben."
+
+msgctxt "#33780"
+msgid "Ethernet packet errors were detected.[CR]Fix Ethernet now?"
+msgstr "Ethernet-Paketfehler wurden erkannt.[CR]Ethernet jetzt reparieren?"
+
+msgctxt "#33781"
+msgid "Cancel"
+msgstr "Abbrechen"
+
+msgctxt "#33782"
+msgid "Verified by reading a network share at %d Mbit/s with no packet errors."
+msgstr "Durch Lesen einer Netzwerkfreigabe mit %d Mbit/s ohne Paketfehler überprüft."
+
+msgctxt "#33783"
+msgid "Verified by reading a network share."
+msgstr "Durch Lesen einer Netzwerkfreigabe überprüft."
+
+msgctxt "#33784"
+msgid "Pick a movie on an SMB or NFS network share."
+msgstr "Einen Film auf einer SMB- oder NFS-Netzwerkfreigabe auswählen."
+
+msgctxt "#33785"
+msgid "Not now"
+msgstr "Nicht jetzt"
+
+msgctxt "#33786"
+msgid "Don't ask again"
+msgstr "Nicht mehr fragen"
+
+msgctxt "#33787"
+msgid "Less than a minute left"
+msgstr "Weniger als eine Minute übrig"
+
+msgctxt "#33788"
+msgid "Fix now"
+msgstr "Jetzt reparieren"
+
+msgctxt "#33790"
+msgid "Checking the server..."
+msgstr "Server wird geprüft..."
+
+msgctxt "#33791"
+msgid "Fixes slow or unreliable built-in Ethernet by finding the best timing for this box."
+msgstr "Behebt langsames oder unzuverlässiges integriertes Ethernet, indem das beste Timing für diese Box gesucht wird."
+
+msgctxt "#33793"
+msgid "Test with a movie on your network (recommended)"
+msgstr "Mit einem Film im Netzwerk testen (empfohlen)"
+
+msgctxt "#33794"
+msgid "Test with an iPerf3 server"
+msgstr "Mit einem iPerf3-Server testen"
+
+msgctxt "#33795"
+msgid "Same timing confirmed. Nothing changed."
+msgstr "Gleiches Timing bestätigt. Nichts wurde geändert."
+
+msgctxt "#33796"
+msgid "Ethernet is connected at %d Mb/s instead of 1 Gb/s. Check the cable and switch port."
+msgstr "Ethernet ist mit %d Mbit/s statt 1 Gbit/s verbunden. Kabel und Switch-Port prüfen."
+
+msgctxt "#33797"
+msgid "Checking the Ethernet link..."
+msgstr "Ethernet-Verbindung wird geprüft..."
+
+msgctxt "#33798"
+msgid "No reply from the Ethernet service, so the outcome is unknown. Check the Ethernet status."
+msgstr "Keine Antwort vom Ethernet-Dienst, das Ergebnis ist unbekannt. Ethernet-Status prüfen."
+
+msgctxt "#33799"
+msgid "No Ethernet link. Check the cable and switch port."
+msgstr "Keine Ethernet-Verbindung. Kabel und Switch-Port prüfen."
