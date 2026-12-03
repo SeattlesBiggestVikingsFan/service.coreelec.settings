@@ -2000,7 +2000,7 @@ msgid "Timing details are unavailable during this operation."
 msgstr ""
 
 msgctxt "#33761"
-msgid "Find the best Ethernet timing for this box.[CR]Playback pauses for about 10 to 15 minutes."
+msgid "Find the best Ethernet timing for this box.[CR]Playback pauses for up to 15 minutes."
 msgstr ""
 
 msgctxt "#33762"
@@ -2012,7 +2012,7 @@ msgid "More info"
 msgstr ""
 
 msgctxt "#33764"
-msgid "Fix Ethernet reads a large video from your network share (SMB or NFS) while it tries all 32 Ethernet timings, starting at 31. It uses the most recently played network video of 1 GB or more, otherwise the largest video in that source, otherwise it asks you to pick one. The file is only read, never changed.[CR][CR]Each timing is checked for packet (CRC) errors and speed. The best working timing is confirmed and saved for every startup. Ethernet reconnects many times during the test, which takes about 10 to 15 minutes. If it is stopped or fails, the previous timing is kept.[CR][CR]The share must be reached through the built-in Ethernet port."
+msgid "Fix Ethernet reads a large video from your network share (SMB or NFS) while it tries Ethernet timings, starting at 31, until it finds a reliable range. It uses the most recently played network video of 1 GB or more, otherwise the largest video in that source, otherwise it asks you to pick one. The file is only read, never changed.[CR][CR]Each timing is checked for packet (CRC) errors and speed. The best working timing is confirmed and saved for every startup. Ethernet reconnects many times during the test, which usually takes a few minutes and at most about 15. If it is stopped or fails, the previous timing is kept.[CR][CR]The share must be reached through the built-in Ethernet port."
 msgstr ""
 
 msgctxt "#33765"
