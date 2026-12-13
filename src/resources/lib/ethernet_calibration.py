@@ -23,6 +23,7 @@ import ui_tools
 
 SOCKET_PATH = '/run/ethernet-calibration/control'
 TITLE = 33620
+HTTPS_BACKEND = 'cloudflare_https'
 SHARE_KIND = 'share_receive_checked'
 SHARE_PROTOCOLS = ('smb://', 'nfs://')
 VIDEO_EXTENSIONS = ('.mkv', '.mp4', '.m4v', '.m2ts', '.mts', '.ts', '.avi', '.mov', '.wmv',
@@ -40,8 +41,8 @@ LINK_CHECK_PHASES = ('cleared', 'restored', 'manually_set', 'cancelled', 'failed
 CONTROL_PHASES = ('clearing', 'restoring', 'manual_saving')
 READER_STOP_SECONDS = 3
 PROMPT_SNOOZE_SECONDS = 6 * 3600
-MENU = ((33793, 'share'), (33794, 'iperf'), (33637, 'restore'), (33638, 'clear'), (33686, 'manual'))
-RECOVERY_MENU = MENU[2:]
+RECOVERY_MENU = ((33637, 'restore'), (33638, 'clear'), (33686, 'manual'))
+MENU = ((33792, 'automatic'), (33793, 'share'), (33794, 'iperf')) + RECOVERY_MENU
 SHARE_RESULT = {'no_timing': 33772, 'no_traffic': 33773, 'too_slow': 33774, 'not_onboard': 33775}
 HEALTH = {'healthy': 33621, 'corruption': 33622, 'unknown': 33623,
           'insufficient_traffic': 33624, 'link_down': 33625,
@@ -136,8 +137,8 @@ def timing_values(status):
             else:
                 info += '\n' + oe._(33783)
         elif kind == 'public_error_checked':
-            info += '\n' + oe._(33757 if profile.get('traffic_backend') ==
-                                      'cloudflare_https_experimental' else 33756)
+            https = profile.get('traffic_backend') in (HTTPS_BACKEND, 'cloudflare_https_experimental')
+            info += '\n' + oe._(33757 if https else 33756)
         elif kind == 'lan_gigabit':
             if verified and verified.get('kind', 'lan_gigabit') == kind and verified.get('index', saved) == saved and (
                     'send_bps' in verified and 'receive_bps' in verified):
@@ -885,7 +886,7 @@ class CorruptionWatch:
             elif choice == 1:
                 # Same lock as opening Settings; a failed or cancelled PIN does nothing.
                 if oe.pin_unlocked():
-                    open_dialog()
+                    open_menu()
             else:
                 # "Not now": don't ask again while health flaps; a restart asks again.
                 self.snoozed_until = time.monotonic() + PROMPT_SNOOZE_SECONDS
@@ -931,6 +932,19 @@ def open_manual_dialog():
     except (OSError, ValueError, KeyError, TypeError) as error:
         log.log('Manual Ethernet timing failed: %s' % error, log.ERROR)
         xbmcgui.Dialog().ok(oe._(TITLE), str(error))
+
+
+def automatic_test(dialog):
+    while True:
+        choice = dialog.yesnocustom(oe._(TITLE), oe._(33668), oe._(33763), oe._(33781), oe._(33762))
+        if choice == 2:
+            dialog.textviewer(oe._(TITLE), oe._(33669))
+            continue
+        if choice == 1:
+            pause_playback()
+            send('start', backend=HTTPS_BACKEND, public=True, consent=True)
+            progress()
+        return
 
 
 def iperf_test(dialog):
@@ -986,7 +1000,9 @@ def open_menu():
             return
         choice = last = keys[picked]
         try:
-            if choice == 'share':
+            if choice == 'automatic':
+                automatic_test(dialog)
+            elif choice == 'share':
                 open_dialog()
             elif choice == 'iperf':
                 iperf_test(dialog)

@@ -214,41 +214,43 @@ class EthernetDialogTests(unittest.TestCase):
         self.assertIn('33650', client.timing_values(self.status)[1])
         self.assertNotIn('33650', rows['CalibrationHealth'])
 
-    def test_fix_menu_offers_movie_iperf_previous_factory_and_manual_only(self):
+    def test_fix_menu_defaults_to_automatic_and_still_offers_a_movie(self):
         self.menu()
         client.open_menu()
         self.dialog.select.assert_called_once_with(
-            '33620', ['33793', '33794', '33637', '33638', '33686'], preselect=0)
+            '33620', ['33792', '33793', '33794', '33637', '33638', '33686'], preselect=0)
         self.request.assert_called_once_with('status')
         with self.english():
-            self.assertEqual(client.oe._(33793), 'Test with a movie on your network (recommended)')
+            self.assertEqual(client.oe._(33792), 'Fix Ethernet automatically (internet)')
+            self.assertEqual(client.oe._(33793), 'Test with a movie on your network')
         fix = mock.patch.object(client, 'open_dialog').start()
-        self.menu(0)
+        self.menu(1)
         client.open_menu()
         fix.assert_called_once_with()
 
     def test_every_option_returns_to_the_fix_list_and_only_back_exits(self):
-        flows = {0: mock.patch.object(client, 'open_dialog').start(),
-                 4: mock.patch.object(client, 'open_manual_dialog').start()}
+        self.dialog.yesnocustom.return_value = 0
+        flows = {1: mock.patch.object(client, 'open_dialog').start(),
+                 5: mock.patch.object(client, 'open_manual_dialog').start()}
         self.dialog.yesno.return_value = False
         self.answers([None])
-        self.menu(0, 1, 2, 3, 4)
+        self.menu(0, 1, 2, 3, 4, 5)
         client.open_menu()
         self.assertEqual([call.kwargs['preselect'] for call in self.dialog.select.call_args_list],
-                         [0, 0, 1, 2, 3, 4])
+                         [0, 0, 1, 2, 3, 4, 5])
         for flow in flows.values():
             flow.assert_called_once_with()
         self.progress.assert_not_called()
 
     def test_finished_and_failed_actions_return_to_the_fix_list(self):
         self.dialog.yesno.return_value = True
-        self.menu(2)
+        self.menu(3)
         client.open_menu()
         self.request.assert_any_call('restore')
         self.progress.assert_called_once_with(control=True)
         self.assertEqual(self.dialog.select.call_count, 2)
         self.request.side_effect = [self.status, OSError('boom'), self.status]
-        self.menu(3)
+        self.menu(4)
         client.open_menu()
         self.dialog.ok.assert_called_once_with('33620', 'boom')
         self.assertEqual(self.dialog.select.call_count, 4)
@@ -260,7 +262,7 @@ class EthernetDialogTests(unittest.TestCase):
         self.dialog.select.assert_not_called()
 
     def test_restore_and_factory_need_confirmation_and_wait_for_completion(self):
-        for choice, action in ((2, 'restore'), (3, 'clear')):
+        for choice, action in ((3, 'restore'), (4, 'clear')):
             with self.subTest(action=action):
                 self.request.reset_mock()
                 self.progress.reset_mock()
@@ -277,7 +279,7 @@ class EthernetDialogTests(unittest.TestCase):
         tools.notification.assert_not_called()
 
     def test_manual_is_available_inside_the_fix_menu(self):
-        self.menu(4)
+        self.menu(5)
         self.dialog.yesno.return_value = True
         self.answers(['0'])
         client.open_menu()
@@ -285,7 +287,7 @@ class EthernetDialogTests(unittest.TestCase):
         self.assertFalse(any(call.args[0] == 'start' for call in self.request.call_args_list))
 
     def test_iperf_lan_address_starts_full_test_and_is_remembered(self):
-        self.menu(1)
+        self.menu(2)
         self.dialog.yesno.return_value = True
         self.answers(['192.168.2.79', '5201'])
         with mock.patch.object(client.xbmc, 'Keyboard') as keyboard:
@@ -301,12 +303,12 @@ class EthernetDialogTests(unittest.TestCase):
                                         public=False, consent=False)
         self.progress.assert_called_once()
         self.answers([None])
-        self.menu(1)
+        self.menu(2)
         client.open_menu()
         self.assertEqual(self.numeric.call_args.kwargs['default'], '192.168.2.79')
 
     def test_iperf_internet_address_needs_consent_before_any_traffic(self):
-        self.menu(1)
+        self.menu(2)
         self.dialog.yesno.return_value = False
         self.answers(['1.1.1.1', '5202'])
         client.open_menu()
@@ -315,7 +317,7 @@ class EthernetDialogTests(unittest.TestCase):
         self.assertEqual(self.settings, {})
         self.dialog.yesno.return_value = True
         self.answers(['1.1.1.1', '5202'])
-        self.menu(1)
+        self.menu(2)
         client.open_menu()
         self.request.assert_any_call('start', address='1.1.1.1', port=5202,
                                         public=True, consent=True)
@@ -325,22 +327,47 @@ class EthernetDialogTests(unittest.TestCase):
         for answers in ([None], ['192.168.2.79', None]):
             with self.subTest(answers=answers):
                 self.request.reset_mock()
-                self.menu(1)
+                self.menu(2)
                 self.answers(answers)
                 client.open_menu()
                 self.assertEqual({call.args for call in self.request.call_args_list}, {('status',)})
         self.dialog.yesno.assert_not_called()
         self.progress.assert_not_called()
 
+    def test_automatic_requires_start_even_after_more_info(self):
+        pause = mock.patch.object(client, 'pause_playback').start()
+        self.menu(0, 0)
+        self.dialog.yesnocustom.side_effect = [2, 0, -1]
+        client.open_menu()
+        self.dialog.textviewer.assert_called_once_with('33620', '33669')
+        self.dialog.yesnocustom.assert_called_with('33620', '33668', '33763', '33781', '33762')
+        self.assertEqual({call.args for call in self.request.call_args_list}, {('status',)})
+        self.progress.assert_not_called()
+        pause.assert_not_called()
+
+    def test_automatic_needs_no_address_or_share_and_starts_only_once(self):
+        pause = mock.patch.object(client, 'pause_playback').start()
+        self.menu(0)
+        self.dialog.yesnocustom.return_value = 1
+        with mock.patch.object(client, 'open_dialog') as share:
+            client.open_menu()
+        self.assertEqual(self.request.call_args_list, [
+            mock.call('status'), mock.call('start', backend='cloudflare_https', public=True, consent=True),
+            mock.call('status')])
+        self.numeric.assert_not_called()
+        share.assert_not_called()
+        pause.assert_called_once_with()
+        self.progress.assert_called_once_with()
+
     def test_dialog_text_is_short(self):
         source = (Path(__file__).resolve().parents[1] /
                   'language/resource.language.en_gb/strings.po').read_text()
-        for number in (33639, 33643, 33667, 33687, 33761, 33780):
+        for number in (33639, 33643, 33667, 33668, 33687, 33761, 33780):
             text = re.search(r'msgctxt "#%d"\nmsgid "(.*)"' % number, source).group(1)
             lines = text.split('[CR]')
             self.assertLessEqual(len(lines), 2, number)
             self.assertTrue(all(len(line) <= 70 for line in lines), number)
-        self.assertNotIn('Cloudflare', source)
+        self.assertIn('Cloudflare will see your IP address', source)
         self.assertNotIn('Advanced Ethernet options', source)
 
     def test_last_verified_speeds_do_not_certify_changed_live_link(self):
@@ -636,7 +663,8 @@ class EthernetDialogTests(unittest.TestCase):
                     ('lan_gigabit', '', 'Upload: 939 Mbps. Download: 941 Mbps.'),
                     ('manual_unverified', '', 'Not verified for packet errors or gigabit speed.'),
                     ('public_error_checked', 'iperf3', 'public iPerf packet checks passed'),
-                    ('public_error_checked', 'cloudflare_https_experimental', 'experimental HTTPS packet checks passed')):
+                    ('public_error_checked', 'cloudflare_https_experimental', 'Cloudflare HTTPS packet checks'),
+                    ('public_error_checked', 'cloudflare_https', 'Cloudflare HTTPS packet checks')):
                 self.status['profile'].update(kind=kind, traffic_backend=backend, margin='reduced')
                 value, info = client.timing_values(self.status)
                 self.assertEqual(value, 'Index 30 - Saved')
@@ -718,7 +746,7 @@ class EthernetDialogTests(unittest.TestCase):
                 'verification_rounds': 2, 'activity': 'receiving',
                 'received_bytes': 12_500_000, 'target_bytes': 25_000_000,
                 'traffic_seconds': 10, 'traffic_target_seconds': 20,
-                'elapsed_seconds': 91, 'server': 'Cloudflare HTTPS (experimental)'})
+                'elapsed_seconds': 91, 'server': 'speed.cloudflare.com'})
         self.assertEqual(percent, 50)
         self.assertIn('Round 2 of 2', message)
         self.assertIn('Index 30', message)
@@ -969,7 +997,7 @@ class EthernetDialogTests(unittest.TestCase):
                     dict(self.status, adapter={'carrier': False})]
         self.request.side_effect = lambda action, **kwargs: statuses.pop(0)
         self.dialog.yesno.return_value = False
-        self.menu(3)
+        self.menu(4)
         client.open_menu()
         self.assertEqual(self.dialog.select.call_args_list[1],
                          mock.call('33620', ['33637', '33638', '33686'], preselect=1))
@@ -1293,7 +1321,7 @@ class FixEthernetTests(unittest.TestCase):
                           side_effect=lambda module, name, value: settings.__setitem__(name, value)).start()
         playing = mock.patch.object(client.xbmc.Player, 'isPlaying', create=True).start()
         mock.patch.object(client.oe, 'pin_unlocked', create=True, return_value=True).start()
-        fix = mock.patch.object(client, 'open_dialog').start()
+        fix = mock.patch.object(client, 'open_menu').start()
         notify = mock.patch.object(client.ui_tools, 'notification').start()
         watch = client.CorruptionWatch()
         health = lambda state: {'supported': True, 'busy': False, 'health': {'state': state}}
@@ -1491,7 +1519,7 @@ class FixEthernetTests(unittest.TestCase):
         mock.patch.object(client.oe, 'read_setting', create=True, return_value=None).start()
         mock.patch.object(client.oe, 'pin_unlocked', create=True, return_value=pin).start()
         mock.patch.object(client.xbmc.Player, 'isPlaying', create=True, return_value=False).start()
-        return client.CorruptionWatch(), mock.patch.object(client, 'open_dialog').start()
+        return client.CorruptionWatch(), mock.patch.object(client, 'open_menu').start()
 
     def flap(self, watch):
         for state in ('healthy', 'corruption'):

@@ -1735,6 +1735,14 @@ msgctxt "#33667"
 msgid "Test timings with this iPerf3 server (up to 25 minutes).[CR]Ethernet reconnects briefly at each timing."
 msgstr ""
 
+msgctxt "#33668"
+msgid "Cloudflare will see your IP address. Up to 256 MiB of test data.[CR]Ethernet may reconnect during repair. Start the test?"
+msgstr ""
+
+msgctxt "#33669"
+msgid "The test downloads 25 MB from Cloudflare over HTTPS in about 20 seconds. If the built-in Ethernet port reports packet errors (CRC), the test tries other timings. It saves a new timing only after two more checks pass.[CR][CR]Repair can take up to 20 minutes and briefly interrupt Ethernet. The test requests up to 256 MiB in total, plus network overhead. Data charges may apply.[CR][CR]This checks for packet errors at about 10 Mbps. To verify gigabit speed in both directions, use a wired iPerf3 server on your network."
+msgstr ""
+
 msgctxt "#33670"
 msgid "Previous"
 msgstr ""
@@ -1988,7 +1996,7 @@ msgid "Saved public iPerf packet checks passed. Gigabit speed not measured."
 msgstr ""
 
 msgctxt "#33757"
-msgid "Saved experimental HTTPS packet checks passed. Gigabit speed not measured."
+msgid "The saved timing passed the Cloudflare HTTPS packet checks. Gigabit speed not measured."
 msgstr ""
 
 msgctxt "#33758"
@@ -2116,11 +2124,15 @@ msgid "Checking the server..."
 msgstr ""
 
 msgctxt "#33791"
-msgid "Fixes slow or unreliable built-in Ethernet by finding the best timing for this box."
+msgid "Check for Ethernet packet errors over the internet and repair the timing automatically. You can also test with a network share or an iPerf3 server."
+msgstr ""
+
+msgctxt "#33792"
+msgid "Fix Ethernet automatically (internet)"
 msgstr ""
 
 msgctxt "#33793"
-msgid "Test with a movie on your network (recommended)"
+msgid "Test with a movie on your network"
 msgstr ""
 
 msgctxt "#33794"
