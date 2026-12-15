@@ -116,6 +116,38 @@ class EthernetDialogTests(unittest.TestCase):
         self.status['profile']['state'] = 'not_saved'
         self.assertIn('[COLOR green]', client.row_values(self.status)['CalibrationHealth'])
 
+    def test_retained_good_health_shows_when_it_was_measured(self):
+        cases = [(None, 'No recent packet errors'), (30, 'No packet errors (checked just now)'),
+                 (125, 'No packet errors (checked 2 min ago)'),
+                 (3 * 3600 + 5, 'No packet errors (checked 3 h ago)'),
+                 (47 * 3600, 'No packet errors (checked 47 h ago)'),
+                 (3 * 86400, 'No packet errors (checked 3 days ago)'),
+                 (-600, 'No recent packet errors')]
+        with self.english(), mock.patch.object(client.time, 'time', return_value=1_000_000):
+            for age, expected in cases:
+                with self.subTest(age=age):
+                    health = {'state': 'healthy'}
+                    if age is not None:
+                        health['measured_at'] = 1_000_000 - age
+                    self.status['health'] = health
+                    self.assertEqual(client.row_values(self.status)['CalibrationHealth'],
+                                     '[COLOR green]%s[/COLOR]' % expected)
+            self.status['health'] = {'state': 'insufficient_traffic', 'measured_at': 999_000}
+            self.assertEqual(client.row_values(self.status)['CalibrationHealth'],
+                             '[COLOR orange]Not enough recent traffic[/COLOR]')
+
+    def test_retained_packet_errors_show_when_they_were_seen(self):
+        with self.english(), mock.patch.object(client.time, 'time', return_value=1_000_000):
+            for health, expected in (
+                    ({'measured_at': 999_000, 'retained': True}, 'Packet errors (seen 16 min ago)'),
+                    ({'measured_at': 1_000_000 - 3 * 86400, 'retained': True},
+                     'Packet errors (seen 3 days ago)'),
+                    ({'measured_at': 999_000}, client.oe._(33622))):
+                with self.subTest(health=health):
+                    self.status['health'] = dict(health, state='corruption')
+                    self.assertEqual(client.row_values(self.status)['CalibrationHealth'],
+                                     '[COLOR red]%s[/COLOR]' % expected)
+
     def test_https_profile_label_does_not_certify_health_or_show_lan_speeds(self):
         self.status['profile'].update(kind='public_error_checked',
                                       traffic_backend='cloudflare_https_experimental')
@@ -1555,6 +1587,20 @@ class FixEthernetTests(unittest.TestCase):
         client.oe.pin_unlocked.return_value = True
         self.flap(watch)
         fix.assert_called_once_with()
+
+    def test_retained_packet_errors_do_not_prompt_again_after_a_restart(self):
+        watch, fix = self.watcher()
+        self.dialog.yesnocustom.return_value = 0
+        self.request.return_value = {'supported': True, 'busy': False,
+                                     'health': {'state': 'corruption', 'retained': True,
+                                                'measured_at': 5}}
+        watch.poll()
+        watch.poll()
+        self.dialog.yesnocustom.assert_not_called()
+        self.request.return_value = {'supported': True, 'busy': False, 'health': {'state': 'corruption'}}
+        watch.poll()
+        self.assertEqual(self.dialog.yesnocustom.call_count, 1)
+        fix.assert_not_called()
 
     def test_not_now_is_not_asked_again_while_health_flaps(self):
         watch, fix = self.watcher()

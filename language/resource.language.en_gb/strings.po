@@ -2158,3 +2158,35 @@ msgstr ""
 msgctxt "#33799"
 msgid "Ethernet has not reconnected yet. If it stays disconnected, choose Use previous calibration or Use factory setting, or restart the device."
 msgstr ""
+
+msgctxt "#33800"
+msgid "No packet errors (checked just now)"
+msgstr ""
+
+msgctxt "#33801"
+msgid "No packet errors (checked %d min ago)"
+msgstr ""
+
+msgctxt "#33802"
+msgid "No packet errors (checked %d h ago)"
+msgstr ""
+
+msgctxt "#33803"
+msgid "No packet errors (checked %d days ago)"
+msgstr ""
+
+msgctxt "#33804"
+msgid "Packet errors (seen just now)"
+msgstr ""
+
+msgctxt "#33805"
+msgid "Packet errors (seen %d min ago)"
+msgstr ""
+
+msgctxt "#33806"
+msgid "Packet errors (seen %d h ago)"
+msgstr ""
+
+msgctxt "#33807"
+msgid "Packet errors (seen %d days ago)"
+msgstr ""
