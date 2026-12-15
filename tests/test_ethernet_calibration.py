@@ -116,6 +116,38 @@ class EthernetDialogTests(unittest.TestCase):
         self.status['profile']['state'] = 'not_saved'
         self.assertIn('[COLOR green]', client.row_values(self.status)['CalibrationHealth'])
 
+    def test_retained_good_health_shows_when_it_was_measured(self):
+        cases = [(None, 'No recent packet errors'), (30, 'No packet errors (checked just now)'),
+                 (125, 'No packet errors (checked 2 min ago)'),
+                 (3 * 3600 + 5, 'No packet errors (checked 3 h ago)'),
+                 (47 * 3600, 'No packet errors (checked 47 h ago)'),
+                 (3 * 86400, 'No packet errors (checked 3 days ago)'),
+                 (-600, 'No recent packet errors')]
+        with self.english(), mock.patch.object(client.time, 'time', return_value=1_000_000):
+            for age, expected in cases:
+                with self.subTest(age=age):
+                    health = {'state': 'healthy'}
+                    if age is not None:
+                        health['measured_at'] = 1_000_000 - age
+                    self.status['health'] = health
+                    self.assertEqual(client.row_values(self.status)['CalibrationHealth'],
+                                     '[COLOR green]%s[/COLOR]' % expected)
+            self.status['health'] = {'state': 'insufficient_traffic', 'measured_at': 999_000}
+            self.assertEqual(client.row_values(self.status)['CalibrationHealth'],
+                             '[COLOR orange]Not enough recent traffic[/COLOR]')
+
+    def test_retained_packet_errors_show_when_they_were_seen(self):
+        with self.english(), mock.patch.object(client.time, 'time', return_value=1_000_000):
+            for health, expected in (
+                    ({'measured_at': 999_000, 'retained': True}, 'Packet errors (seen 16 min ago)'),
+                    ({'measured_at': 1_000_000 - 3 * 86400, 'retained': True},
+                     'Packet errors (seen 3 days ago)'),
+                    ({'measured_at': 999_000}, client.oe._(33622))):
+                with self.subTest(health=health):
+                    self.status['health'] = dict(health, state='corruption')
+                    self.assertEqual(client.row_values(self.status)['CalibrationHealth'],
+                                     '[COLOR red]%s[/COLOR]' % expected)
+
     def test_https_profile_label_does_not_certify_health_or_show_lan_speeds(self):
         self.status['profile'].update(kind='public_error_checked',
                                       traffic_backend='cloudflare_https_experimental')
@@ -967,11 +999,14 @@ class EthernetDialogTests(unittest.TestCase):
             return {int(number): (msgid, msgstr) for number, msgid, msgstr in
                     re.findall(r'msgctxt "#(\d+)"\nmsgid "(.*)"\nmsgstr "(.*)"', text)}
         english, german = read('resource.language.en_gb'), read('resource.language.de_de')
-        new = [number for number in english if 33620 <= number <= 33799]
-        self.assertGreaterEqual(len(new), 147)
+        # Every Ethernet calibration string, including ones added later, needs German.
+        new = [number for number in english if number >= 33620]
+        self.assertGreaterEqual(len(new), 155)
         for number in new:
             self.assertEqual(german[number][0], english[number][0], number)
             self.assertTrue(german[number][1], number)
+            self.assertEqual(re.findall(r'%[a-z]', german[number][1]),
+                             re.findall(r'%[a-z]', english[number][0]), number)
         self.assertIn('25 minutes', english[33761][0])
         for number in (33639, 33643, 33667, 33723, 33764):
             self.assertNotIn('disconnect', english[number][0], number)
@@ -1431,6 +1466,26 @@ class FixEthernetTests(unittest.TestCase):
         client.progress()
         self.dialog.ok.assert_called_with('33620', '33646')
 
+    def test_link_that_was_already_slow_before_the_action_is_not_blamed_on_it(self):
+        self.progress_patcher.stop()
+        self.monitor()
+        adapter = lambda carrier, speed: {'carrier': carrier, 'speed_mbps': speed,
+                                          'gigabit_full': speed == 1000}
+        restored = {'busy': False, 'phase': 'restored', 'adapter': adapter(True, 100)}
+        before = lambda speed: {'carrier': True, 'speed_mbps': speed, 'gigabit_full': speed == 1000}
+        self.request.side_effect = [dict(restored, link_before=before(100))]
+        client.progress()
+        self.dialog.ok.assert_called_with('33620', '33661')
+        self.request.side_effect = [dict(restored, link_before=before(1000))]
+        client.progress()
+        self.dialog.ok.assert_called_with('33620', '33661\n33796 100')
+        lost = dict(restored, adapter=adapter(False, None), link_before=before(100))
+        self.request.side_effect = [lost, lost]
+        clock = itertools.count(0, client.LINK_WAIT_SECONDS)
+        with mock.patch.object(client.time, 'monotonic', lambda: next(clock)):
+            client.progress()
+        self.dialog.ok.assert_called_with('33620', '33661\n33799')
+
     def test_recent_file_checks_have_a_deadline(self):
         mock.patch.object(client, 'recent_share_files',
                           return_value=['smb://nas/a.mkv', 'smb://nas/b.mkv', 'smb://nas/c.mkv']).start()
@@ -1534,6 +1589,52 @@ class FixEthernetTests(unittest.TestCase):
         fix.assert_not_called()
         client.oe.pin_unlocked.return_value = True
         self.flap(watch)
+        fix.assert_called_once_with()
+
+    def test_retained_packet_errors_do_not_prompt_again_after_a_restart(self):
+        watch, fix = self.watcher()
+        self.dialog.yesnocustom.return_value = 0
+        self.request.return_value = {'supported': True, 'busy': False,
+                                     'health': {'state': 'corruption', 'retained': True,
+                                                'measured_at': 5}}
+        watch.poll()
+        watch.poll()
+        self.dialog.yesnocustom.assert_not_called()
+        self.request.return_value = {'supported': True, 'busy': False, 'health': {'state': 'corruption'}}
+        watch.poll()
+        self.assertEqual(self.dialog.yesnocustom.call_count, 1)
+        fix.assert_not_called()
+
+    def deferred_prompt(self, later):
+        """Errors appear during playback; `later` is the health when playback stops."""
+        watch, fix = self.watcher()
+        self.dialog.yesnocustom.return_value = 1
+        client.xbmc.Player.isPlaying.return_value = True
+        self.request.return_value = {'supported': True, 'busy': False, 'health': {'state': 'corruption'}}
+        watch.poll()
+        self.assertTrue(watch.pending)
+        self.dialog.yesnocustom.assert_not_called()
+        client.xbmc.Player.isPlaying.return_value = False
+        self.request.return_value = {'supported': True, 'busy': False, 'health': later}
+        watch.poll()
+        watch.poll()
+        return watch, fix
+
+    def test_a_deferred_prompt_is_dropped_after_recovery(self):
+        watch, fix = self.deferred_prompt({'state': 'healthy'})
+        self.dialog.yesnocustom.assert_not_called()
+        self.assertFalse(watch.pending)
+        fix.assert_not_called()
+
+    def test_a_deferred_prompt_is_dropped_when_only_retained_errors_remain(self):
+        watch, fix = self.deferred_prompt({'state': 'corruption', 'retained': True, 'measured_at': 5})
+        self.dialog.yesnocustom.assert_not_called()
+        self.assertFalse(watch.pending)
+        fix.assert_not_called()
+
+    def test_a_deferred_prompt_opens_when_errors_continue_after_playback(self):
+        watch, fix = self.deferred_prompt({'state': 'corruption'})
+        self.assertEqual(self.dialog.yesnocustom.call_count, 1)
         fix.assert_called_once_with()
 
     def test_not_now_is_not_asked_again_while_health_flaps(self):

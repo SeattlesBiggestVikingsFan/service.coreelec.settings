@@ -154,11 +154,35 @@ def timing_values(status):
     return value, info
 
 
+def health_text(health):
+    """Retained verdicts say when they were last measured; other states are as reported."""
+    state = health['state']
+    measured = health.get('measured_at')
+    if state == 'healthy' and type(measured) is int:
+        strings = (33621, 33800, 33801, 33802, 33803)
+    elif state == 'corruption' and health.get('retained') and type(measured) is int:
+        strings = (33622, 33804, 33805, 33806, 33807)
+    else:
+        return oe._(HEALTH.get(state, 33623))
+    age = time.time() - measured
+    if age < 0:
+        # The clock was not set yet when it was measured, or has since moved back.
+        return oe._(strings[0])
+    minutes = int(age // 60)
+    if minutes < 1:
+        return oe._(strings[1])
+    if minutes < 60:
+        return oe._(strings[2]) % minutes
+    if minutes < 48 * 60:
+        return oe._(strings[3]) % (minutes // 60)
+    return oe._(strings[4]) % (minutes // (24 * 60))
+
+
 def row_values(status):
     state = status['health']['state']
     color = ('red' if state == 'corruption' or status.get('application_error') else
              'green' if state == 'healthy' else 'orange')
-    health = oe._(33655) if status.get('application_error') else oe._(HEALTH.get(state, 33623))
+    health = oe._(33655) if status.get('application_error') else health_text(status['health'])
     current, _ = timing_values(status)
     return {'CalibrationHealth': '[COLOR %s]%s[/COLOR]' % (color, health),
             'CalibrationTiming': current}
@@ -456,6 +480,9 @@ def link_warning(state, dialog, monitor):
     """After a timing change, warn when Ethernet comes back slower than gigabit."""
     if state.get('phase') not in LINK_CHECK_PHASES or 'adapter' not in state:
         return None
+    # A link that was already slower than gigabit before this action was not slowed by it, so
+    # only a lost carrier is worth reporting; older daemons do not report the earlier link.
+    already_slow = not (state.get('link_before') or {}).get('gigabit_full', True)
     deadline = time.monotonic() + LINK_WAIT_SECONDS
     # Kodi shares one progress window; if Cancel is still set, it is stale and must not skip.
     stale_cancel = dialog.iscanceled()
@@ -466,7 +493,7 @@ def link_warning(state, dialog, monitor):
             return None
         speed = adapter.get('speed_mbps')
         if adapter.get('carrier') and type(speed) is int and 0 < speed < 1000:
-            return oe._(33796) % speed
+            return None if already_slow else oe._(33796) % speed
         if time.monotonic() >= deadline:
             return oe._(33799) if adapter.get('carrier') is False else None
         if monitor.waitForAbort(1) or not stale_cancel and dialog.iscanceled():
@@ -869,7 +896,10 @@ class CorruptionWatch:
         if not status.get('supported') or status.get('busy'):
             self.last = None
             return
-        state = status.get('health', {}).get('state')
+        health = status.get('health', {})
+        # A retained verdict from an earlier window or boot is not new corruption to prompt about.
+        state = 'retained_corruption' if health.get('retained') and health.get('state') == 'corruption' \
+            else health.get('state')
         if state == 'corruption' and self.last != 'corruption' and self.enabled() and not self.snoozed():
             self.pending = True
             if xbmc.Player().isPlaying():
@@ -877,7 +907,8 @@ class CorruptionWatch:
         self.last = state
         if self.pending and not xbmc.Player().isPlaying():
             self.pending = False
-            if not self.enabled():
+            # Errors seen during playback may have cleared or become an older, retained verdict.
+            if state != 'corruption' or not self.enabled():
                 return
             choice = xbmcgui.Dialog().yesnocustom(oe._(TITLE), oe._(33780), oe._(33786),
                                                   oe._(33785), oe._(33788))
