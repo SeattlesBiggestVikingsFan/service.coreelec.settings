@@ -1431,6 +1431,26 @@ class FixEthernetTests(unittest.TestCase):
         client.progress()
         self.dialog.ok.assert_called_with('33620', '33646')
 
+    def test_link_that_was_already_slow_before_the_action_is_not_blamed_on_it(self):
+        self.progress_patcher.stop()
+        self.monitor()
+        adapter = lambda carrier, speed: {'carrier': carrier, 'speed_mbps': speed,
+                                          'gigabit_full': speed == 1000}
+        restored = {'busy': False, 'phase': 'restored', 'adapter': adapter(True, 100)}
+        before = lambda speed: {'carrier': True, 'speed_mbps': speed, 'gigabit_full': speed == 1000}
+        self.request.side_effect = [dict(restored, link_before=before(100))]
+        client.progress()
+        self.dialog.ok.assert_called_with('33620', '33661')
+        self.request.side_effect = [dict(restored, link_before=before(1000))]
+        client.progress()
+        self.dialog.ok.assert_called_with('33620', '33661\n33796 100')
+        lost = dict(restored, adapter=adapter(False, None), link_before=before(100))
+        self.request.side_effect = [lost, lost]
+        clock = itertools.count(0, client.LINK_WAIT_SECONDS)
+        with mock.patch.object(client.time, 'monotonic', lambda: next(clock)):
+            client.progress()
+        self.dialog.ok.assert_called_with('33620', '33661\n33799')
+
     def test_recent_file_checks_have_a_deadline(self):
         mock.patch.object(client, 'recent_share_files',
                           return_value=['smb://nas/a.mkv', 'smb://nas/b.mkv', 'smb://nas/c.mkv']).start()

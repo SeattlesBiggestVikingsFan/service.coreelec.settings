@@ -2232,8 +2232,8 @@ msgid "Same timing confirmed. Nothing changed."
 msgstr "Gleiches Timing bestätigt. Nichts wurde geändert."
 
 msgctxt "#33796"
-msgid "Ethernet is connected at %d Mb/s instead of 1 Gb/s. Check the cable and switch port."
-msgstr "Ethernet ist mit %d Mbit/s statt 1 Gbit/s verbunden. Kabel und Switch-Port prüfen."
+msgid "Ethernet reconnected at %d Mb/s instead of 1 Gb/s."
+msgstr "Ethernet wurde mit %d Mbit/s statt 1 Gbit/s wieder verbunden."
 
 msgctxt "#33797"
 msgid "Checking the Ethernet link..."
@@ -2244,5 +2244,5 @@ msgid "No reply from the Ethernet service, so the outcome is unknown. Check the 
 msgstr "Keine Antwort vom Ethernet-Dienst, das Ergebnis ist unbekannt. Ethernet-Status prüfen."
 
 msgctxt "#33799"
-msgid "No Ethernet link. Check the cable and switch port."
-msgstr "Keine Ethernet-Verbindung. Kabel und Switch-Port prüfen."
+msgid "Ethernet has not reconnected yet. If it stays disconnected, choose Use previous calibration or Use factory setting, or restart the device."
+msgstr "Ethernet ist noch nicht wieder verbunden. Falls die Verbindung ausbleibt, „Vorherige Kalibrierung verwenden“ oder „Werkseinstellung verwenden“ wählen oder das Gerät neu starten."

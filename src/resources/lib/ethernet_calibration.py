@@ -456,6 +456,9 @@ def link_warning(state, dialog, monitor):
     """After a timing change, warn when Ethernet comes back slower than gigabit."""
     if state.get('phase') not in LINK_CHECK_PHASES or 'adapter' not in state:
         return None
+    # A link that was already slower than gigabit before this action was not slowed by it, so
+    # only a lost carrier is worth reporting; older daemons do not report the earlier link.
+    already_slow = not (state.get('link_before') or {}).get('gigabit_full', True)
     deadline = time.monotonic() + LINK_WAIT_SECONDS
     # Kodi shares one progress window; if Cancel is still set, it is stale and must not skip.
     stale_cancel = dialog.iscanceled()
@@ -466,7 +469,7 @@ def link_warning(state, dialog, monitor):
             return None
         speed = adapter.get('speed_mbps')
         if adapter.get('carrier') and type(speed) is int and 0 < speed < 1000:
-            return oe._(33796) % speed
+            return None if already_slow else oe._(33796) % speed
         if time.monotonic() >= deadline:
             return oe._(33799) if adapter.get('carrier') is False else None
         if monitor.waitForAbort(1) or not stale_cancel and dialog.iscanceled():
