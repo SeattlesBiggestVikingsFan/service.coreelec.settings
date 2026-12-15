@@ -2246,3 +2246,35 @@ msgstr "Keine Antwort vom Ethernet-Dienst, das Ergebnis ist unbekannt. Ethernet-
 msgctxt "#33799"
 msgid "Ethernet has not reconnected yet. If it stays disconnected, choose Use previous calibration or Use factory setting, or restart the device."
 msgstr "Ethernet ist noch nicht wieder verbunden. Falls die Verbindung ausbleibt, „Vorherige Kalibrierung verwenden“ oder „Werkseinstellung verwenden“ wählen oder das Gerät neu starten."
+
+msgctxt "#33800"
+msgid "No packet errors (checked just now)"
+msgstr "Keine Paketfehler (gerade geprüft)"
+
+msgctxt "#33801"
+msgid "No packet errors (checked %d min ago)"
+msgstr "Keine Paketfehler (vor %d Min. geprüft)"
+
+msgctxt "#33802"
+msgid "No packet errors (checked %d h ago)"
+msgstr "Keine Paketfehler (vor %d Std. geprüft)"
+
+msgctxt "#33803"
+msgid "No packet errors (checked %d days ago)"
+msgstr "Keine Paketfehler (vor %d Tagen geprüft)"
+
+msgctxt "#33804"
+msgid "Packet errors (seen just now)"
+msgstr "Paketfehler (gerade erkannt)"
+
+msgctxt "#33805"
+msgid "Packet errors (seen %d min ago)"
+msgstr "Paketfehler (vor %d Min. erkannt)"
+
+msgctxt "#33806"
+msgid "Packet errors (seen %d h ago)"
+msgstr "Paketfehler (vor %d Std. erkannt)"
+
+msgctxt "#33807"
+msgid "Packet errors (seen %d days ago)"
+msgstr "Paketfehler (vor %d Tagen erkannt)"

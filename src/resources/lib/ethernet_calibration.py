@@ -907,7 +907,8 @@ class CorruptionWatch:
         self.last = state
         if self.pending and not xbmc.Player().isPlaying():
             self.pending = False
-            if not self.enabled():
+            # Errors seen during playback may have cleared or become an older, retained verdict.
+            if state != 'corruption' or not self.enabled():
                 return
             choice = xbmcgui.Dialog().yesnocustom(oe._(TITLE), oe._(33780), oe._(33786),
                                                   oe._(33785), oe._(33788))

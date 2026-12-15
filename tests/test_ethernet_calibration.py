@@ -999,11 +999,14 @@ class EthernetDialogTests(unittest.TestCase):
             return {int(number): (msgid, msgstr) for number, msgid, msgstr in
                     re.findall(r'msgctxt "#(\d+)"\nmsgid "(.*)"\nmsgstr "(.*)"', text)}
         english, german = read('resource.language.en_gb'), read('resource.language.de_de')
-        new = [number for number in english if 33620 <= number <= 33799]
-        self.assertGreaterEqual(len(new), 147)
+        # Every Ethernet calibration string, including ones added later, needs German.
+        new = [number for number in english if number >= 33620]
+        self.assertGreaterEqual(len(new), 155)
         for number in new:
             self.assertEqual(german[number][0], english[number][0], number)
             self.assertTrue(german[number][1], number)
+            self.assertEqual(re.findall(r'%[a-z]', german[number][1]),
+                             re.findall(r'%[a-z]', english[number][0]), number)
         self.assertIn('25 minutes', english[33761][0])
         for number in (33639, 33643, 33667, 33723, 33764):
             self.assertNotIn('disconnect', english[number][0], number)
@@ -1601,6 +1604,38 @@ class FixEthernetTests(unittest.TestCase):
         watch.poll()
         self.assertEqual(self.dialog.yesnocustom.call_count, 1)
         fix.assert_not_called()
+
+    def deferred_prompt(self, later):
+        """Errors appear during playback; `later` is the health when playback stops."""
+        watch, fix = self.watcher()
+        self.dialog.yesnocustom.return_value = 1
+        client.xbmc.Player.isPlaying.return_value = True
+        self.request.return_value = {'supported': True, 'busy': False, 'health': {'state': 'corruption'}}
+        watch.poll()
+        self.assertTrue(watch.pending)
+        self.dialog.yesnocustom.assert_not_called()
+        client.xbmc.Player.isPlaying.return_value = False
+        self.request.return_value = {'supported': True, 'busy': False, 'health': later}
+        watch.poll()
+        watch.poll()
+        return watch, fix
+
+    def test_a_deferred_prompt_is_dropped_after_recovery(self):
+        watch, fix = self.deferred_prompt({'state': 'healthy'})
+        self.dialog.yesnocustom.assert_not_called()
+        self.assertFalse(watch.pending)
+        fix.assert_not_called()
+
+    def test_a_deferred_prompt_is_dropped_when_only_retained_errors_remain(self):
+        watch, fix = self.deferred_prompt({'state': 'corruption', 'retained': True, 'measured_at': 5})
+        self.dialog.yesnocustom.assert_not_called()
+        self.assertFalse(watch.pending)
+        fix.assert_not_called()
+
+    def test_a_deferred_prompt_opens_when_errors_continue_after_playback(self):
+        watch, fix = self.deferred_prompt({'state': 'corruption'})
+        self.assertEqual(self.dialog.yesnocustom.call_count, 1)
+        fix.assert_called_once_with()
 
     def test_not_now_is_not_asked_again_while_health_flaps(self):
         watch, fix = self.watcher()
